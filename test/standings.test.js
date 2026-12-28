@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 global.window = global;
 require("../js/standings.js");
-const { leagueTable } = global.BetAnalyst.standings;
+const { leagueTable, tableGames } = global.BetAnalyst.standings;
 
 const team = (name) => ({ id: name, name });
 const game = (home, away, h, a, extra = {}) => ({
@@ -30,4 +30,10 @@ test("form is the last five results by date", () => {
   const games = Array.from({ length: 7 }, (_, i) =>
     game("A", "B", i === 6 ? 0 : 1, i === 6 ? 1 : 0, { utcDate: `2026-09-0${i + 1}T20:00:00Z` }));
   assert.deepEqual(leagueTable(games.reverse())[0].recent, ["W", "W", "W", "W", "L"]);
+});
+
+test("a cup table counts only the league phase", () => {
+  const games = [game("A", "B", 1, 0, { stage: "LEAGUE_STAGE" }), game("A", "C", 1, 0, { stage: "FINAL" }), game("A", "D", 1, 0)];
+  assert.deepEqual(tableGames({ type: "CUP" }, games), [games[0]]);
+  assert.deepEqual(tableGames({ type: "LEAGUE" }, games), games);
 });

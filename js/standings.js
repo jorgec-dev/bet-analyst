@@ -6,6 +6,10 @@ BetAnalyst.standings = (() => {
   const counts = (m) =>
     ["FINISHED", "AWARDED"].includes(m.status) && m.score.fullTime.home !== null && m.score.fullTime.away !== null;
 
+  // The games that count for a table. A cup has one only for its league phase.
+  const tableGames = (competition, matches) =>
+    (competition.type === "CUP" ? matches.filter((m) => m.stage === "LEAGUE_STAGE") : matches);
+
   // One row per team, best first. Teams level on points are split by goal
   // difference and then goals scored, the order football-data.org uses.
   function leagueTable(matches) {
@@ -34,5 +38,5 @@ BetAnalyst.standings = (() => {
       .map((row, i) => ({ position: i + 1, ...row }));
   }
 
-  return { leagueTable };
+  return { leagueTable, tableGames };
 })();
