@@ -16,10 +16,11 @@
   const state = {
     view: viewFromAddress(),
     leagues: new Map(), // code -> { analysis, matches, updatedAt, pending, notice } or { error }
-    league: "all", // or a league code
+    league: null, // code of the chosen league
+    combined: false, // Suggested bets shows all leagues together
     matchday: "next", team: "all", selectedId: null,
   };
-  const NEXT_GAMES_WINDOW = 6 * 24 * 60 * 60 * 1000; // from a competition's first upcoming kick-off
+  const NEXT_GAMES_WINDOW = 6 * 24 * 60 * 60 * 1000; // from the first upcoming kick-off
   const REFRESH_DELAY = 15 * 1000; // while the server is still collecting results
   const RETRY_DELAY = 30 * 1000; // after a league could not be loaded at all
 
@@ -89,24 +90,26 @@
   function changeView(after) {
     const update = () => {
       state.view = viewFromAddress();
-      renderView();
+      renderAll(); // Combined changes more than the tab's own content
       scrollTo({ top: 0, behavior: "instant" });
       after?.();
     };
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (document.startViewTransition && !calm) document.startViewTransition(update);
+    if (document.startViewTransition && !calm) {
+      // Changing tab again before the fade ends skips the fade, which is not a problem.
+      document.startViewTransition(update).ready.catch(() => {});
+    }
     else update();
   }
 
   let afterChange = null; // runs once the next tab is showing
   function openGames(choice, after) {
     Object.assign(state, choice);
-    fillFilters();
     afterChange = after;
     location.hash = "games";
   }
-  const openGame = (match) => openGames(
-    { matchday: match.matchday, team: "all", selectedId: match.id },
+  const openGame = ({ competition, match }) => openGames(
+    { league: competition.code, matchday: match.matchday ?? "all", team: "all", selectedId: match.id },
     () => { if (isNarrow()) showMatchPanel("instant"); else $("match").focus({ preventScroll: true }); });
   function teamLink(team) {
     const button = el("button", { type: "button", class: "team-link", title: `See ${team.name}'s upcoming games` }, teamName(team));
@@ -142,54 +145,64 @@
 
   /* ---------- suggested bets ---------- */
   const SET_RULES = {
-    single: "The likeliest result of the matchday",
+    single: "The likeliest result",
     double: "The two likeliest results. Both must win",
+    three: "The three likeliest results. All must win",
     five: "The five likeliest results. All must win",
+    ten: "The ten likeliest results. All must win",
     risky: "Two results the model gives 40% or less. Both must win",
+    risky10: "Ten results the model gives 40% or less. All must win",
+    goals: "The three likeliest teams to reach a number of goals. All must win",
+    topGoals: "Goals by the top three of each league table that play this week. All must win",
   };
+  // Long combinations need smaller chances and bigger odds than single games.
+  const smallPercent = (p) => (p < 0.01 ? `${Number((p * 100).toPrecision(1))}%` : percent(p));
+  const longOdds = (p) => (p < 0.001 ? Math.round(model.fairOdds(p)).toLocaleString("en-GB") : odds(p));
   // 0.72 -> "about 7 times in 10", 0.12 -> "about 1 time in 8"
   const inWords = (p) => {
-    if (p < 0.4) return `about 1 time in ${Math.round(1 / p)}`;
+    if (p < 0.4) return `about 1 time in ${Number((1 / p).toPrecision(p < 0.01 ? 2 : 3)).toLocaleString("en-GB", { maximumFractionDigits: 0 })}`;
     return p >= 0.95 ? "almost every time" : `about ${Math.round(p * 10)} times in 10`;
   };
 
   function betLeg(bet, opposite) {
-    const { match, pick, label, chance } = bet;
+    const { competition, match, pick, label, chance } = bet;
     const time = timeKnown(match) ? formatTime(match.utcDate) : "time to be confirmed";
     const button = el("button", { type: "button", class: "leg" },
       el("span", { class: "pick", "aria-hidden": "true" }, pick),
       el("span", { class: "leg-text" },
         el("strong", {}, label),
         el("span", { class: "leg-game" }, teamName(match.homeTeam), " v ", teamName(match.awayTeam)),
-        el("span", {}, `${formatDate(match.utcDate)}, ${time}`),
+        el("span", { class: "leg-date" }, el("span", {}, `${formatDate(match.utcDate)}, ${time}`), ...(state.combined ? [leagueName(competition.code, competition.name)] : [])),
         ...(opposite ? [el("em", {}, "Goes against the pick in another set")] : [])),
       el("span", { class: "leg-odds" }, el("strong", {}, odds(chance)), el("span", {}, percent(chance))));
-    button.addEventListener("click", () => openGame(match));
+    button.addEventListener("click", () => openGame(bet));
     return el("li", {}, button);
   }
 
   function betSet({ key, name, size, bets: picks, chance }, sets, choice) {
     const heading = [el("h4", {}, name), el("p", { class: "note" }, SET_RULES[key])];
+    const tone = key.startsWith("risky") ? "risky" : "";
     if (!picks.length) {
-      return el("section", { class: `bet-set ${key}` }, ...heading,
-        el("p", { class: "empty" }, `Not enough games left on this matchday. It needs ${size}.`));
+      return el("section", { class: `bet-set ${tone}` }, ...heading,
+        el("p", { class: "empty" }, size ? `Not enough games left. It needs ${size} it can use.` : "None of these teams has a game with odds this week."));
     }
-    // Picks on the same game are opposites when no result would win both.
+    // Picks on the same game are opposites when no final score would win both.
+    const agree = (a, b) => a.grid.some((row, h) => row.some((_, g) => a.wins(h, g) && b.wins(h, g)));
     const others = sets.filter((s) => s.key !== key).flatMap((s) => s.bets);
-    const isOpposite = (bet) => others.some((o) => o.match.id === bet.match.id && ![...o.pick].some((r) => bet.pick.includes(r)));
+    const isOpposite = (bet) => others.some((o) => o.match.id === bet.match.id && !agree(o, bet));
     const toCalculator = el("button", { type: "button", class: "to-calculator" }, "Estimate the return");
     toCalculator.addEventListener("click", () => {
       chooseBet(choice);
       $("calculator").scrollIntoView({ block: "center" });
       $("calc-stake").focus({ preventScroll: true });
     });
-    return el("section", { class: `bet-set ${key}` }, ...heading,
+    return el("section", { class: `bet-set ${tone}` }, ...heading,
       el("div", { class: "bet-total" },
-        el("div", {}, el("strong", {}, percent(chance)), el("span", {}, "chance to win")),
-        el("div", {}, el("strong", {}, odds(chance)), el("span", {}, "fair odds"))),
+        el("div", {}, el("strong", {}, smallPercent(chance)), el("span", {}, "chance to win")),
+        el("div", {}, el("strong", {}, longOdds(chance)), el("span", {}, "fair odds"))),
       el("div", { class: "meter", "aria-hidden": "true" }, el("span", { style: `width:${chance * 100}%` })),
       el("p", { class: "in-words" }, `Should win ${inWords(chance)}.`),
-      el("ul", {}, ...picks.map((b) => betLeg(b, key === "risky" && isOpposite(b)))),
+      el("ul", {}, ...picks.map((b) => betLeg(b, key.startsWith("risky") && isOpposite(b)))),
       toCalculator);
   }
 
@@ -205,12 +218,12 @@
     renderEstimate();
   }
 
-  // groups: [{ code, name, sets }]. Typed odds are kept while the chosen bet stays the same.
-  function fillCalculator(groups) {
+  // Typed odds are kept while the chosen bet stays the same.
+  function fillCalculator(code, sets) {
     const previous = $("calc-bet").value;
     const previousChance = calcChances.get(previous);
-    const options = groups.flatMap(({ code, name, sets }) => sets.filter((s) => s.bets.length)
-      .map((s) => ({ choice: `${code}/${s.key}`, chance: s.chance, label: groups.length > 1 ? `${name}: ${s.name}` : s.name })));
+    const options = sets.filter((s) => s.bets.length)
+      .map((s) => ({ choice: `${code}/${s.key}`, chance: s.chance, label: s.name }));
     calcChances = new Map(options.map((o) => [o.choice, o.chance]));
     $("calc-bet").replaceChildren(...options.map((o) => option(o.choice, o.label)), option(OWN_BET, "My own bet"));
     if (previous === OWN_BET || (previous && calcChances.get(previous) === previousChance)) $("calc-bet").value = previous;
@@ -254,65 +267,87 @@
     $("calculator").addEventListener("submit", (e) => e.preventDefault());
   }
 
-  /* ---------- the four sets ---------- */
+  /* ---------- the sets of bets ---------- */
 
-  // One group of sets per competition. The team filter does not change them.
+  // code: what the calculator calls this group. notes: lines under the heading.
+  function showSets(code, heading, notes, sets) {
+    $("bet-list").replaceChildren(
+      el("h3", { class: "bet-matchday" }, heading), ...notes,
+      el("div", { class: "bet-sets" }, ...sets.map((set) => betSet(set, sets, `${code}/${set.key}`))));
+    fillCalculator(code, sets);
+  }
+
+  function showNoSets(message) {
+    fillCalculator("", []);
+    $("bet-list").replaceChildren(el("p", { class: "empty" }, message));
+  }
+
+  const note = (text) => el("p", { class: "note" }, text);
+  const cupWarning = (which) => el("p", { class: "caution" },
+    `Be careful with ${which}. The odds are not proven for the Champions League: too few past games could be checked, and they ignore that some leagues are stronger than others.`);
+
   function renderBets() {
+    if (state.combined) return renderCombined();
+    // The team filter does not change the bets.
+    const [{ competition, fixtures: all }] = chosenAnalyses();
+    const isCup = competition.type === "CUP";
     // Cup knockout rounds have too few games for the sets, so only the league phase is used.
-    const analyses = chosenAnalyses()
-      .map((a) => ({ ...a, fixtures: a.competition.type === "CUP" ? a.fixtures.filter((f) => f.match.stage === "LEAGUE_STAGE") : a.fixtures }))
-      .filter((a) => a.competition.type !== "CUP" || a.fixtures.length);
-    const groups = []; // what the calculator can choose from
-    if (!analyses.length) {
-      fillCalculator(groups);
-      $("bet-list").replaceChildren(el("p", { class: "empty" }, "Suggested bets cover country leagues and the league phase of the Champions League. There are no league phase games left."));
-      return;
+    const fixtures = isCup ? all.filter((f) => f.match.stage === "LEAGUE_STAGE") : all;
+    const matchday = Number(state.matchday) || bets.nextMatchday(fixtures);
+    if (!matchday) {
+      return showNoSets(isCup ? "There are no league phase games left with odds. Suggested bets do not cover the knockout rounds."
+        : `${competition.name}: no upcoming games with odds.`);
     }
-    $("bet-list").replaceChildren(...analyses.flatMap(({ competition, fixtures }) => {
-      const matchday = Number(state.matchday) || bets.nextMatchday(fixtures);
-      if (!matchday) return [el("p", { class: "empty" }, `${competition.name}: no upcoming games with odds.`)];
-      const { games, sets } = bets.betSets(fixtures, matchday);
-      groups.push({ code: competition.code, name: competition.name, sets });
-      // Say so when matchdays with only a few games left were passed over.
-      const start = fixtures.findIndex((f) => f.match.matchday === matchday);
-      const skipped = Number(state.matchday) ? []
-        : [...new Set(fixtures.slice(0, start).map((f) => f.match.matchday))].filter(Boolean).sort((a, b) => a - b);
-      const skippedNote = skipped.length
-        ? ` Matchday ${skipped.join(" and ")} ${skipped.length > 1 ? "have" : "has"} too few games left for all four sets.` : "";
-      return [
-        el("h3", { class: "bet-matchday" }, leagueName(competition.code, `${competition.name}, matchday ${matchday}`)),
-        el("p", { class: "note" }, `Chosen from ${games} ${games === 1 ? "game" : "games"} still to be played.${skippedNote} Select a bet to see its game.`),
-        ...(competition.type === "CUP" ? [el("p", { class: "caution" }, `Be careful with these. The odds are not proven for the ${competition.name}: too few past games could be checked, and they ignore that some leagues are stronger than others.`)] : []),
-        el("div", { class: "bet-sets" }, ...sets.map((set) => betSet(set, sets, `${competition.code}/${set.key}`))),
-      ];
-    }));
-    fillCalculator(groups);
+    const { games, sets } = bets.betSets(fixtures, matchday);
+    // Say so when matchdays with only a few games left were passed over.
+    const start = fixtures.findIndex((f) => f.match.matchday === matchday);
+    const skipped = Number(state.matchday) ? []
+      : [...new Set(fixtures.slice(0, start).map((f) => f.match.matchday))].filter(Boolean).sort((a, b) => a - b);
+    const skippedNote = skipped.length
+      ? ` Matchday ${skipped.join(" and ")} ${skipped.length > 1 ? "have" : "has"} too few games left for all the sets.` : "";
+    showSets(competition.code, leagueName(competition.code, `${competition.name}, matchday ${matchday}`), [
+      note(`Chosen from ${games} ${games === 1 ? "game" : "games"} still to be played.${skippedNote} Select a bet to see its game.`),
+      ...(isCup ? [cupWarning("these")] : []),
+    ], sets);
+  }
+
+  // The best bets over every league, for the week from the next kick-off.
+  function renderCombined() {
+    const leagues = chosenLeagues().filter((l) => l.analysis);
+    const topTeams = leagues.flatMap(({ analysis, matches }) =>
+      standings.leagueTable(standings.tableGames(analysis.competition, matches)).slice(0, 3).map((row) => row.team.id));
+    const { fixtures, sets } = bets.combinedSets(leagueFixtures(), topTeams);
+    if (!fixtures.length) return showNoSets("No upcoming games with odds.");
+    const names = [...new Set(fixtures.map((f) => f.competition.name))];
+    const dates = [...new Set([fixtures[0], fixtures.at(-1)].map((f) => formatDate(f.match.utcDate)))];
+    showSets("combined", `All leagues, ${dates.join(" to ")}`, [
+      note(`Chosen from ${fixtures.length} games in ${names.join(", ")}: each team's next game, in the week from the next kick-off. Select a bet to see its game.`),
+      ...(fixtures.some((f) => f.competition.type === "CUP") ? [cupWarning("bets on Champions League games")] : []),
+    ], sets);
   }
 
   /* ---------- fixture list ---------- */
-  const chosenLeagues = () =>
-    [...state.leagues].filter(([code]) => state.league === "all" || code === state.league).map(([, league]) => league);
+  // One league, except for the combined bets, which use them all.
+  const showsAll = () => state.combined && state.view === "bets";
+  const isChosen = (code) => showsAll() || code === state.league;
+  const chosenLeagues = () => [...state.leagues].filter(([code]) => isChosen(code)).map(([, league]) => league);
   const chosenAnalyses = () => chosenLeagues().filter((l) => l.analysis).map((l) => l.analysis);
   const leagueFixtures = () =>
     chosenAnalyses().flatMap((a) => a.fixtures).sort((a, b) => Date.parse(a.match.utcDate) - Date.parse(b.match.utcDate));
 
   function visibleFixtures() {
     const fixtures = leagueFixtures();
-    // Counted for each competition, so one that plays later is not left out of "All leagues".
-    const windowEnds = new Map();
-    for (const { competition: { code }, match } of fixtures) {
-      if (!windowEnds.has(code)) windowEnds.set(code, Date.parse(match.utcDate) + NEXT_GAMES_WINDOW);
-    }
-    const inPeriod = ({ competition, match }) =>
+    const windowEnd = fixtures.length ? Date.parse(fixtures[0].match.utcDate) + NEXT_GAMES_WINDOW : 0;
+    const inPeriod = (match) =>
       state.matchday === "all" ||
-      (state.matchday === "next" ? Date.parse(match.utcDate) < windowEnds.get(competition.code) : match.matchday === Number(state.matchday));
-    return fixtures.filter((fixture) => inPeriod(fixture)).filter(({ match }) =>
+      (state.matchday === "next" ? Date.parse(match.utcDate) < windowEnd : match.matchday === Number(state.matchday));
+    return fixtures.filter(({ match }) =>
+      inPeriod(match) &&
       (state.team === "all" || [match.homeTeam.id, match.awayTeam.id].includes(Number(state.team))));
   }
 
-  function fixtureButton({ competition, match, prediction }) {
-    const showLeague = state.league === "all";
-    const time = showLeague ? `${kickoffTime(match)}, ${competition.name}` : kickoffTime(match);
+  function fixtureButton({ match, prediction }) {
+    const time = kickoffTime(match);
     const outcomes = prediction ? [prediction.home, prediction.draw, prediction.away] : [];
     const best = Math.max(...outcomes);
     const button = el("button", {
@@ -324,7 +359,7 @@
       el("span", { class: "teams" },
         teamName(match.homeTeam),
         teamName(match.awayTeam),
-        el("span", { class: "time" }, kickoffTime(match), ...(showLeague ? [leagueName(competition.code, competition.name)] : []))),
+        el("span", { class: "time" }, time)),
       ...(prediction
         ? outcomes.map((p) => el("span", { class: p === best ? "odd best" : "odd" }, odds(p)))
         : ["–", "–", "–"].map((dash) => el("span", { class: "odd" }, dash))));
@@ -494,14 +529,13 @@
   /* ---------- league table ---------- */
   const formStrip = (results) => el("span", { class: "form" }, ...results.map((r) => el("span", { class: r }, r)));
 
-  function leagueTable({ name, analysis, matches }, showName) {
+  function leagueTable({ analysis, matches }) {
     const isCup = analysis.competition.type === "CUP";
     const games = standings.tableGames(analysis.competition, matches);
     const rows = standings.leagueTable(games);
     const played = rows.reduce((total, r) => total + r.played, 0) / 2;
     return el("div", { class: "league-table" },
-      ...(showName ? [el("h3", {}, leagueName(analysis.competition.code, name))] : []),
-      el("p", { class: "note" }, `${showName ? "" : `${analysis.competition.name}. `}${played} of ${games.length} ${isCup ? "league phase " : ""}games played. Teams level on points are ordered by goal difference, then goals scored.` +
+      el("p", { class: "note" }, `${analysis.competition.name}. ${played} of ${games.length} ${isCup ? "league phase " : ""}games played. Teams level on points are ordered by goal difference, then goals scored.` +
         (isCup ? " The top 8 go straight to the round of 16, and teams 9 to 24 play for the other places." : "")),
       el("div", { class: "scroll" }, table(
         ["#", "Team", "Points", "Played", "Won", "Drawn", "Lost", "For", "Against", "Difference", "Last 5, latest on the right"],
@@ -514,7 +548,7 @@
   function renderTable() {
     const leagues = chosenLeagues().filter((l) => l.analysis && standings.tableGames(l.analysis.competition, l.matches).length);
     $("league-table").replaceChildren(...(leagues.length
-      ? leagues.map((l) => leagueTable(l, leagues.length > 1))
+      ? leagues.map(leagueTable)
       : [el("p", { class: "empty" }, "There is no table for this competition.")]));
   }
 
@@ -532,16 +566,7 @@
   }
 
   function renderTeams() {
-    const analyses = chosenAnalyses().filter((a) => a.profiles.length);
-    if (analyses.length <= 1) {
-      $("teams").replaceChildren(...analyses.map(teamsTable));
-      return;
-    }
-    // Ratings are relative to each competition, so they get separate tables.
-    const open = new Set([...$("teams").querySelectorAll("details[open]")].map((d) => d.dataset.code));
-    $("teams").replaceChildren(...analyses.map((a) =>
-      el("details", { "data-code": a.competition.code, ...(open.has(a.competition.code) ? { open: "" } : {}) },
-        el("summary", {}, leagueName(a.competition.code, a.competition.name)), teamsTable(a))));
+    $("teams").replaceChildren(...chosenAnalyses().filter((a) => a.profiles.length).map(teamsTable));
   }
 
   function renderFiltered() {
@@ -569,7 +594,7 @@
   function renderView() {
     document.querySelectorAll("[data-view]").forEach((s) => { s.hidden = s.dataset.view !== state.view; });
     const filters = [...document.querySelectorAll(".filters [data-for]")];
-    for (const f of filters) f.hidden = !f.dataset.for.split(" ").includes(state.view);
+    for (const f of filters) f.hidden = !f.dataset.for.split(" ").includes(state.view) || showsAll();
     document.querySelector(".filters").hidden = $("league").hidden && filters.every((f) => f.hidden);
     document.querySelectorAll(".views a").forEach((a) => {
       if (a.hash === `#${state.view}`) a.setAttribute("aria-current", "page");
@@ -590,9 +615,7 @@
 
   // The game and team choices depend on the league. Keeps choices that still exist.
   function fillFilters() {
-    const matchdays = state.league === "all"
-      ? [] // matchday numbers mean different weeks in different leagues
-      : [...new Set(leagueFixtures().map((f) => f.match.matchday))].filter(Boolean).sort((a, b) => a - b);
+    const matchdays = [...new Set(leagueFixtures().map((f) => f.match.matchday))].filter(Boolean).sort((a, b) => a - b);
     const teams = new Map(chosenAnalyses().flatMap((a) => a.profiles.map((p) => [p.team.id, p.team.name])));
     $("filter-matchday").replaceChildren(
       option("next", "Next games"), option("all", "All upcoming"), ...matchdays.map((d) => option(d, `Matchday ${d}`)));
@@ -621,10 +644,12 @@
     $("demo-flag").hidden = !data.isDemo;
   }
 
-  // One button per league, plus one for all of them.
+  // One button per league. Suggested bets has one more, for bets over all leagues.
+  const COMBINED = "combined";
   function showChosenLeague() {
     for (const button of $("league").children) {
-      const chosen = button.dataset.code === state.league;
+      if (button.dataset.code === COMBINED) button.hidden = state.view !== "bets";
+      const chosen = button.dataset.code === (showsAll() ? COMBINED : state.league);
       button.setAttribute("aria-pressed", String(chosen));
       // On a phone the row is wider than the screen: slide the chosen one to the middle.
       if (chosen) $("league").scrollLeft = button.offsetLeft - ($("league").clientWidth - button.offsetWidth) / 2;
@@ -635,17 +660,19 @@
     const button = (code, label, ...content) => {
       const node = el("button", { type: "button", "data-code": code, "aria-label": label, title: label }, ...content);
       node.addEventListener("click", () => {
-        if (state.league === code) return;
+        if (node.getAttribute("aria-pressed") === "true") return;
+        state.combined = code === COMBINED;
         // Matchday numbers do not carry over from one league to another.
-        Object.assign(state, { league: code, matchday: state.matchday === "all" ? "all" : "next" });
-        showChosenLeague();
+        if (!state.combined && code !== state.league) {
+          Object.assign(state, { league: code, matchday: state.matchday === "all" ? "all" : "next" });
+        }
         renderAll();
       });
       return node;
     };
     $("league").replaceChildren(
       ...leagues.map((l) => button(l.code, l.country ? `${l.name}, ${l.country}` : l.name, leagueName(l.code, l.name))),
-      button("all", "All leagues", "All leagues"));
+      button(COMBINED, "All leagues combined", "Combined"));
   }
 
   function setupTheme() {
@@ -680,7 +707,7 @@
 
   function renderStatus() {
     const leagues = chosenLeagues();
-    const showName = state.league === "all";
+    const showName = showsAll();
     const messages = new Map(); // message -> names of the leagues it applies to
     for (const { name, error, notice } of leagues) {
       const message = error || notice;
@@ -700,6 +727,7 @@
   }
 
   function renderAll() {
+    showChosenLeague();
     renderStatus();
     renderLive();
     const ready = chosenAnalyses().length > 0;
@@ -733,7 +761,7 @@
       delay = previous?.analysis ? live.refreshDelay(previous.matches) : RETRY_DELAY;
     }
     if (!data.isDemo) setTimeout(() => loadLeague(code, name), delay);
-    if (state.league !== "all" && state.league !== code) return;
+    if (!isChosen(code)) return;
     if (unchanged) {
       // Leave the page alone, so an open menu or a scrolled table is not reset.
       renderStatus();
@@ -761,7 +789,6 @@
 
     for (const { code, name } of leagues) state.leagues.set(code, { name, loading: true });
     renderAll();
-    showChosenLeague();
     for (const { code, name } of leagues) loadLeague(code, name);
   }
 

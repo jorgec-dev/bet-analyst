@@ -114,7 +114,8 @@ main, footer { max-width: 1360px; margin: 0 auto; padding: 20px; }
 .leagues { position: relative; display: flex; flex: 0 0 100%; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px; }
 .leagues[hidden] { display: none; }
 .leagues button { flex: none; display: flex; align-items: center; min-height: 44px; padding: 6px 14px 6px 8px; border: 1px solid var(--rule); border-radius: 12px; background: var(--surface); font-size: 14px; font-weight: 600; white-space: nowrap; }
-.leagues button:last-child { padding-left: 14px; }
+.leagues button[data-code="combined"] { padding-left: 14px; }
+.leagues button[hidden] { display: none; }
 .leagues button:hover { border-color: var(--axis); }
 .leagues button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .filters label { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 14px; }
@@ -152,8 +153,9 @@ main, footer { max-width: 1360px; margin: 0 auto; padding: 20px; }
 
 /* ---------- suggested bets ---------- */
 .bet-matchday { margin-top: 24px; font-size: 17px; }
-.bet-sets { display: grid; gap: 16px; margin-top: 16px; align-items: start; }
-.bet-set { --tone: var(--accent); --tone-soft: var(--accent-soft); min-width: 0; padding: 20px; background: var(--raised); border: 1px solid var(--rule); border-radius: 14px; }
+/* Columns, because the cards differ a lot in height. */
+.bet-sets { columns: 3 330px; column-gap: 16px; margin-top: 16px; }
+.bet-set { --tone: var(--accent); --tone-soft: var(--accent-soft); break-inside: avoid; margin-bottom: 16px; padding: 20px; background: var(--raised); border: 1px solid var(--rule); border-radius: 14px; }
 .bet-set.risky { --tone: var(--away); --tone-soft: var(--risk-soft); }
 .bet-set h4 { font-size: 17px; letter-spacing: -0.01em; }
 .bet-set .empty { padding: 14px 0 0; }
@@ -173,21 +175,14 @@ main, footer { max-width: 1360px; margin: 0 auto; padding: 20px; }
 .pick { display: grid; place-items: center; height: 34px; border-radius: 9px; background: var(--tone-soft); font-size: 14px; font-weight: 700; }
 .leg-text > * { display: block; color: var(--ink-2); font-size: 12.5px; line-height: 1.4; font-style: normal; }
 .leg-text .leg-game { --crest: 15px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; }
+.leg-text .leg-date { --league-icon: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.leg-text .league-name { gap: 4px; }
 .leg-text .team-name { gap: 4px; }
 .leg-text strong { color: var(--ink); font-size: 14px; }
 .leg-text em { color: var(--ink); }
 .leg-odds { text-align: right; font-variant-numeric: tabular-nums; }
 .leg-odds strong { display: block; font-size: 16px; }
 .leg-odds span { color: var(--ink-2); font-size: 12.5px; }
-@media (min-width: 760px) {
-  .bet-sets { grid-template: "single five" auto "double five" auto "risky five" 1fr / 1fr 1fr; }
-  .bet-set.single { grid-area: single; } .bet-set.double { grid-area: double; }
-  .bet-set.five { grid-area: five; } .bet-set.risky { grid-area: risky; }
-}
-@media (min-width: 1120px) {
-  .bet-sets { grid-template: "single five risky" auto "double five risky" 1fr / 1fr 1fr 1fr; }
-}
-
 /* ---------- return calculator ---------- */
 .calculator { margin-top: 16px; padding: 20px; background: var(--raised); border: 1px solid var(--rule); border-radius: 14px; }
 .calculator h3 { font-size: 17px; letter-spacing: -0.01em; }

@@ -1,6 +1,7 @@
 /*
  * Checks the model against finished games: npm run backtest
  * Add a league code for another league: npm run backtest -- PL
+ * Bets that combine all four country leagues: npm run backtest -- COMBINED
  *
  * Replays each game with only the results known before its kick-off, using the
  * same js/model.js as the page, and scores the odds against what happened.
@@ -11,8 +12,10 @@ const path = require("node:path");
 global.window = global; // the model is written for the browser
 require("../js/model.js");
 require("../js/bets.js");
+require("../js/standings.js");
 const { analyse } = global.BetAnalyst.model;
-const { betSets, matchdayGames } = global.BetAnalyst.bets;
+const { betSets, matchdayGames, combinedSets, roundGames, ROUND_LENGTH } = global.BetAnalyst.bets;
+const { leagueTable } = global.BetAnalyst.standings;
 
 const { createClient } = require("../lib/api.js");
 const { createMatches, isFinished, COMPETITIONS } = require("../lib/matches.js");
@@ -23,7 +26,7 @@ const MATCH_LENGTH = 2.5 * 60 * 60 * 1000; // a game is known this long after ki
 const OUTCOMES = ["home", "draw", "away"];
 
 // What the page would have shown for these games at the given time.
-function fixturesBefore(games, time, season, previousSeason) {
+function fixturesBefore(games, time, season, previousSeason, code = LEAGUE) {
   const known = (m) => Date.parse(m.utcDate) + MATCH_LENGTH < time;
   const matches = season.filter(known);
   const played = (id) => matches.filter((m) => m.homeTeam.id === id || m.awayTeam.id === id).length;
@@ -35,9 +38,11 @@ function fixturesBefore(games, time, season, previousSeason) {
   // The results are removed, so the model cannot see them.
   const upcoming = games.map((game) =>
     ({ ...game, status: "TIMED", utcDate: "2999-01-01T00:00:00Z", score: { fullTime: { home: null, away: null } } }));
-  const { fixtures } = analyse({ competition: { code: LEAGUE, type: "LEAGUE" }, matches: [...matches, ...upcoming], history });
+  const { fixtures } = analyse({ competition: { code, type: "LEAGUE" }, matches: [...matches, ...upcoming], history });
   return { fixtures, matches };
 }
+
+const gridChance = (grid, test) => grid.flatMap((row, h) => row.filter((_, a) => test(h, a))).reduce((x, y) => x + y, 0);
 
 // The prediction for one game and what happened, or null for no odds.
 function predictBefore(game, season, previousSeason) {
@@ -57,6 +62,10 @@ function predictBefore(game, season, previousSeason) {
     formPick: fixture.home.points >= fixture.away.points ? 0 : 2,
     expectedGoals: fixture.prediction.expected.home + fixture.prediction.expected.away,
     goals: h + a,
+    teamGoals: [1, 2, 3].map((line) => [
+      { model: gridChance(fixture.prediction.grid, (x) => x >= line), average: rate((x) => x >= line), actual: h >= line },
+      { model: gridChance(fixture.prediction.grid, (x, y) => y >= line), average: rate((x, y) => y >= line), actual: a >= line },
+    ]),
     over: { model: market("Over 2.5 goals"), average: rate((x, y) => x + y > 2.5), actual: h + a > 2.5 },
     both: { model: market("Both teams score"), average: rate((x, y) => x > 0 && y > 0), actual: h > 0 && a > 0 },
   };
@@ -70,12 +79,41 @@ function replayBets(allMatches, season, previousSeason) {
     if (!games.every(isFinished)) return [];
     const start = Math.min(...games.map((m) => Date.parse(m.utcDate)));
     const { fixtures } = fixturesBefore(games, start, season, previousSeason);
-    const won = ({ match, pick }) => {
-      const { home, away } = games.find((m) => m.id === match.id).score.fullTime;
-      return pick.includes(home > away ? "1" : home === away ? "X" : "2");
-    };
-    return betSets(fixtures, matchday).sets.filter((s) => s.bets.length).map((s) => ({ ...s, won: s.bets.every(won) }));
+    return settle(betSets(fixtures, matchday).sets, games);
   });
+}
+
+// Adds whether each set won, from the real scores.
+function settle(sets, games) {
+  const won = ({ match, wins }) => {
+    const { home, away } = games.find((m) => m.id === match.id).score.fullTime;
+    return wins(home, away);
+  };
+  return sets.filter((s) => s.bets.length).map((s) => ({ ...s, won: s.bets.every(won), legsWon: s.bets.filter(won).length }));
+}
+
+// The combined sets, week by week. leagues: [{ code, season, previousSeason }] with finished games.
+function replayCombined(leagues) {
+  let left = leagues.flatMap((l) => l.season.map((match) => ({ league: l, match })))
+    .sort((a, b) => Date.parse(a.match.utcDate) - Date.parse(b.match.utcDate));
+  const sets = [];
+  while (left.length) {
+    const start = Date.parse(left[0].match.utcDate);
+    const round = roundGames(left);
+    const fixtures = [];
+    const topTeams = [];
+    for (const { code, season, previousSeason } of leagues) {
+      const games = round.filter((r) => r.league.code === code).map((r) => r.match);
+      if (!games.length) continue;
+      const before = fixturesBefore(games, start, season, previousSeason, code);
+      const dates = new Map(games.map((m) => [m.id, m.utcDate]));
+      fixtures.push(...before.fixtures.map((f) => ({ ...f, match: { ...f.match, utcDate: dates.get(f.match.id) } })));
+      topTeams.push(...leagueTable(before.matches).slice(0, 3).map((r) => r.team.id));
+    }
+    sets.push(...settle(combinedSets(fixtures, topTeams).sets, round.map((r) => r.match)));
+    left = left.filter(({ match }) => Date.parse(match.utcDate) >= start + ROUND_LENGTH);
+  }
+  return sets;
 }
 
 /* ---------- scoring ---------- */
@@ -135,30 +173,48 @@ function reportDetails(rows) {
     const diff = range(rows.map((r) => yesNoLoss(r[key], "model") - yesNoLoss(r[key], "average")));
     console.log(`  ${name.padEnd(10)} expected ${percent(mean(rows, (r) => r[key].model))}, happened ${percent(mean(rows, (r) => r[key].actual))}; log loss model ${loss("model")}, league average ${loss("average")}; difference ${signedRange(diff)}`);
   }
+  [1, 2, 3].forEach((line, i) => {
+    const sides = rows.flatMap((r) => r.teamGoals[i]);
+    const loss = (who) => mean(sides, (x) => yesNoLoss(x, who)).toFixed(4);
+    const diff = range(rows.map((r) => mean(r.teamGoals[i], (x) => yesNoLoss(x, "model") - yesNoLoss(x, "average"))));
+    console.log(`  Team ${line}+    expected ${percent(mean(sides, (x) => x.model))}, happened ${percent(mean(sides, (x) => x.actual))}; log loss model ${loss("model")}, league average ${loss("average")}; difference ${signedRange(diff)}`);
+  });
 }
 
-function reportBets(sets) {
-  console.log("\nSuggested bets, one of each set per matchday");
+function reportBets(sets, title = "one of each set per matchday") {
+  console.log(`\nSuggested bets, ${title}`);
   for (const name of new Set(sets.map((s) => s.name))) {
     const group = sets.filter((s) => s.name === name);
     const expected = group.reduce((total, s) => total + s.chance, 0);
     const margin = 1.96 * Math.sqrt(group.reduce((total, s) => total + s.chance * (1 - s.chance), 0));
     const back = mean(group, (s) => (s.won ? 1 / s.chance : 0));
     console.log(`  ${name.padEnd(24)} won ${group.filter((s) => s.won).length} of ${group.length}, expected ${expected.toFixed(1)} (normal range ${Math.max(0, expected - margin).toFixed(0)} to ${(expected + margin).toFixed(0)}); ${back.toFixed(2)} back per 1 staked at fair odds`);
+    const legs = group.reduce((total, s) => total + s.bets.length, 0);
+    const legsExpected = group.reduce((total, s) => total + s.bets.reduce((t, b) => t + b.chance, 0), 0);
+    console.log(`  ${"".padEnd(24)} single bets inside: won ${percent(group.reduce((total, s) => total + s.legsWon, 0) / legs)}, expected ${percent(legsExpected / legs)} (${legs})`);
   }
 }
 
 async function main() {
-  if (COMPETITIONS[LEAGUE]?.type !== "LEAGUE") throw new Error("Use the code of a country league: PPL, PD, PL or SA.");
-  console.log(COMPETITIONS[LEAGUE].name);
+  const codes = LEAGUE === "COMBINED" ? ["PPL", "PD", "PL", "SA"] : [LEAGUE];
+  if (COMPETITIONS[codes[0]]?.type !== "LEAGUE") throw new Error("Use COMBINED or the code of a country league: PPL, PD, PL or SA.");
+  console.log(codes.map((code) => COMPETITIONS[code].name).join(", "));
   const envFile = path.join(__dirname, "..", ".env");
   if (require("node:fs").existsSync(envFile)) process.loadEnvFile(envFile);
   const store = openStore(DATABASE_FILE);
   const get = createClient({ apiKey: process.env.FOOTBALL_DATA_API_KEY });
-  const loaded = await createMatches({ store, get }).loadSeasons(LEAGUE);
+  const matches = createMatches({ store, get });
+  const leagues = await Promise.all(codes.map((code) => matches.loadSeasons(code)));
   store.close();
-  for (const { problem } of loaded) if (problem) console.warn(`Using stored results. ${problem}`);
+  for (const { problem } of leagues.flat()) if (problem) console.warn(`Using stored results. ${problem}`);
   // The oldest season is only used as history for the next one.
+  if (LEAGUE === "COMBINED") {
+    const finished = leagues.map((seasons) => seasons.map((s) => s.matches.filter(isFinished)));
+    const rounds = [1, 2, 3].flatMap((s) => replayCombined(codes.map((code, i) => ({ code, season: finished[i][s], previousSeason: finished[i][s - 1] }))));
+    reportBets(rounds, "one of each combined set per week");
+    return;
+  }
+  const [loaded] = leagues;
   const seasons = loaded.map((s) => s.matches.filter(isFinished));
   const all = [];
   const bets = [];

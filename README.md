@@ -18,8 +18,8 @@ menu move one matchday at a time.
 
 - **Live now,** above every tab: the score of each game being played, updated every minute. When
   nothing is on, it shows the next game. Scores are delayed on football-data.org's free plan.
-- **Suggested bets** for the matchday: the best single bet, the two best combined, the five best
-  combined, and a high-risk pair.
+- **Suggested bets:** five sets for each league's matchday, and eight sets over all leagues under
+  **Combined**.
 - **Return calculator,** below the suggested bets: type a stake and the bookmaker's odds to see the
   return and profit, and what the bet would gain or lose on average if the model is right.
 - **Upcoming games** with fair odds for a home win (1), draw (X) and away win (2), filtered by
@@ -64,6 +64,7 @@ To look around without a key, open <http://localhost:3000/?demo>. It uses invent
 | `npm test` | Runs the automated tests |
 | `npm run backtest` | Replays finished Primeira Liga games and scores the model's odds and suggested bets |
 | `npm run backtest -- PL` | The same for another country league: `PD`, `PL` or `SA` |
+| `npm run backtest -- COMBINED` | Replays the combined bets of all four country leagues |
 
 ### Settings
 
@@ -95,7 +96,7 @@ games separately and favouring recent games were tried and did not help.
 
 ## How the bets are chosen
 
-Each country league gets four sets per matchday:
+Each league gets five sets per matchday:
 
 | Set | What it is |
 |---|---|
@@ -103,12 +104,26 @@ Each country league gets four sets per matchday:
 | Two best bets combined | The two likeliest; both must win |
 | Five best bets combined | The five likeliest; all must win |
 | High risk, high return | Two results the model gives 40% or less; both must win |
+| Goals by three teams | The three teams likeliest to score at least 1, 2 or 3 goals; all must win |
 
-- The first three sets use a win or a "win or draw" (double chance), with fair odds of at least 1.30.
+**Combined** picks from all leagues together and has eight sets: the first four above, plus:
+
+| Set | What it is |
+|---|---|
+| Three best bets combined | The three likeliest results |
+| Ten best bets combined | The ten likeliest results |
+| High risk, ten bets | Ten results the model gives 40% or less. It almost never wins |
+| Goals by the top teams | One goals bet for each of the top three teams of every league table |
+
+
+- Sets of best bets use a win or a "win or draw" (double chance), with fair odds of at least 1.30.
   Shorter odds pay almost nothing.
-- The high-risk pair uses a home win, draw or away win, with fair odds of at least 2.50 each.
-- A set never has two bets on the same game, because those depend on each other.
-- Goals bets are left out, because the model does not clearly beat the league average there.
+- High-risk sets use a home win, draw or away win, with fair odds of at least 2.50 each.
+- Goals bets use the likeliest number of goals for a team with fair odds of at least 1.30.
+- A set never has two bets on the same game, because those depend on each other. The exception is
+  two top teams playing each other, and their joint chance is worked out from the score chances.
+- Combined uses each team's next game in the week from the next kick-off, because matchday numbers
+  differ between leagues. Teams without a game that week are left out.
 - With "Next games" selected, the page uses the first matchday with at least five games left to play.
   Choose a matchday in the Suggested bets tab to see its bets. Games already started are not used.
 
@@ -130,8 +145,9 @@ from August 2024 to December 2026:
 | Serie A | 792 | 51.1% | 39.8% |
 
 In all four leagues the home, draw and away chances are clearly better than using league averages.
-The goals markets are weaker: over 2.5 goals is clearly better than the average only in La Liga, and
-both teams to score in none.
+So are the chances of one team scoring at least 1, 2 or 3 goals, which the goals sets use. Other goals
+markets are weaker: over 2.5 goals is clearly better than the average only in La Liga, and both teams
+to score in none.
 
 The suggested bets, replayed over each league's past matchdays. Each cell shows the sets won, then the
 number the model expected:
@@ -142,9 +158,25 @@ number the model expected:
 | Two best bets combined | 50 / 44.2 | 47 / 50.1 | 48 / 50.5 | 51 / 49.9 |
 | Five best bets combined | 14 / 12.3 | 10 / 15.2 | 15 / 15.7 | 13 / 15.6 |
 | High risk, high return | 6 / 10.2 | 6 / 11.8 | 10 / 11.6 | 11 / 11.8 |
+| Goals by three teams | 36 / 32.4 | 38 / 36.4 | 32 / 37.2 | 43 / 36.5 |
 
 Each result is within normal luck for its league. Added together, though, the high-risk pair won 33
-times against 45 expected, so its chances are probably a little too high. None of this shows that the
+times against 45 expected, so its chances are probably a little too high.
+
+The combined sets, replayed week by week over the four country leagues:
+
+| Set | Won | Expected by the model |
+|---|---|---|
+| Best single bet | 74 of 95 | 72.3 |
+| Two best bets combined | 55 of 95 | 54.4 |
+| Three best bets combined | 37 of 95 | 40.5 |
+| Five best bets combined | 21 of 95 | 21.8 |
+| Ten best bets combined | 2 of 93 | 4.0 |
+| High risk, high return | 14 of 95 | 14.1 |
+| High risk, ten bets | 0 of 93 | 0.0 |
+| Goals by the top teams | 5 of 92 | 3.5 |
+
+All are within normal luck. None of this shows that the
 bets make a profit: bookmaker prices include a margin and were not part of the test.
 
 The model's settings and the betting rules were chosen on the Primeira Liga seasons and are used
@@ -189,7 +221,7 @@ const ENABLED = ["PPL", "PD", "PL", "SA", "CL"];
 | `CL` | Champions League | Yes |
 | `EL` | Europa League | No, needs a paid plan |
 
-The buttons at the top of the page show one league or all of them.
+The buttons at the top of the page choose the league.
 
 - **The Champions League odds are not proven.** Only 28 of this season's first 108 games could be
   replayed, and the odds were barely better than fixed average chances. The page warns about this beside its suggested bets.
@@ -214,7 +246,7 @@ The buttons at the top of the page show one league or all of them.
 | `index.html`, `css/` | The page and its styles |
 | `js/app.js` | Navigation, filters and page rendering |
 | `js/model.js` | The prediction model |
-| `js/bets.js` | Picks the four sets of bets |
+| `js/bets.js` | Picks the sets of bets |
 | `js/calculator.js` | Works out what a bet returns |
 | `js/live.js` | Finds the games being played now and when to refresh |
 | `js/standings.js` | Works out the league table |
