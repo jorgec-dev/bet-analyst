@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bet Analyst</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>Bet Analyst</h1>
+    <p id="league-name"></p>
+    <p id="updated"></p>
+    <span id="demo-flag" class="demo-flag" hidden>Dummy data</span>
+    <button id="theme-toggle" type="button">Dark theme</button>
+  </header>
+
+  <main>
+    <form class="filters" aria-label="Choose games">
+      <label id="league-label" hidden>League
+        <select id="league"></select>
+      </label>
+      <label>Games <select id="filter-matchday"></select></label>
+      <label>Team <select id="filter-team"></select></label>
+    </form>
+
+    <p id="status" class="status" role="status">Loading matches…</p>
+
+    <div id="results" hidden>
+    <div class="layout">
+      <section class="coupon" aria-labelledby="coupon-title">
+        <h2 id="coupon-title">Upcoming games</h2>
+        <p class="note">Fair odds from each team's last 15 games. 1 is a home win, X a draw, 2 an away win.</p>
+        <div id="fixtures"></div>
+      </section>
+
+      <article id="match" class="match" tabindex="-1" aria-labelledby="match-title"></article>
+    </div>
+
+    <section class="panel" aria-labelledby="teams-title">
+      <h2 id="teams-title">All teams, last 15 games</h2>
+      <p class="note">Attack above 1.00 scores more than the league average. Defence below 1.00 concedes less.</p>
+      <div id="teams"></div>
+    </section>
+    </div>
+  </main>
+
+  <footer>Odds are model estimates with no bookmaker margin, not betting advice.</footer>
+
+  <script src="js/dummy-data.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/model.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

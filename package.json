@@ -1,0 +1,10 @@
+{
+  "name": "bet-analyst",
+  "private": true,
+  "engines": { "node": ">=20.12" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test",
+    "backtest": "node scripts/backtest.js"
+  }
+}
