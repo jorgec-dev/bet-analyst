@@ -1,6 +1,6 @@
 /* Page state and rendering. */
 (() => {
-  const { data, model, charts } = window.BetAnalyst;
+  const { data, model, bets, charts } = window.BetAnalyst;
   const { el } = charts;
   const $ = (id) => document.getElementById(id);
 
@@ -38,6 +38,46 @@
   function legend(items, stroke) {
     return el("div", { class: "legend" }, ...items.map(([name, color]) =>
       el("span", {}, el("i", { class: stroke ? "stroke" : "", style: `background:${color}` }), name)));
+  }
+
+  /* ---------- suggested bets ---------- */
+  function betSet({ key, name, size, bets: picks, chance }) {
+    const heading = el("h4", {}, name);
+    if (!picks.length) {
+      return el("div", { class: "bet-set" }, heading,
+        el("p", { class: "note" }, `Not enough suitable games: it needs ${size}.`));
+    }
+    return el("div", { class: key === "risky" ? "bet-set risky" : "bet-set" }, heading,
+      el("p", { class: "total" }, `Fair odds ${odds(chance)}`),
+      el("p", { class: "chance" }, `${percent(chance)} chance of winning`),
+      el("ul", {}, ...picks.map((b) => el("li", {},
+        el("span", {}, b.label),
+        el("span", {}, odds(b.chance)),
+        el("span", { class: "game" }, `${b.match.homeTeam.name} v ${b.match.awayTeam.name}, ${formatDate(b.match.utcDate)}`)))));
+  }
+
+  // One group of sets per country league. The team filter does not change them.
+  function renderBets() {
+    const analyses = chosenAnalyses().filter((a) => a.competition.type !== "CUP");
+    $("bets-panel").hidden = !analyses.length;
+    $("bets").replaceChildren(...analyses.flatMap(({ competition, fixtures }) => {
+      const matchday = Number(state.matchday) || bets.nextMatchday(fixtures);
+      if (!matchday) return [el("p", { class: "empty" }, `${competition.name}: no upcoming games with odds.`)];
+      const { games, sets } = bets.betSets(fixtures, matchday);
+      // Say so when matchdays with only a few games left were passed over.
+      const start = fixtures.findIndex((f) => f.match.matchday === matchday);
+      const skipped = Number(state.matchday) ? []
+        : [...new Set(fixtures.slice(0, start).map((f) => f.match.matchday))].filter(Boolean).sort((a, b) => a - b);
+      const skippedNote = skipped.length
+        ? ` Matchday ${skipped.join(" and ")} ${skipped.length > 1 ? "have" : "has"} too few games left for all four sets.` +
+          (state.league === "all" ? "" : " Choose a matchday under Games to see its bets.")
+        : "";
+      return [
+        el("h3", {}, `${competition.name}, matchday ${matchday}`),
+        el("p", { class: "note" }, `Chosen from ${games} ${games === 1 ? "game" : "games"} still to be played.${skippedNote}`),
+        el("div", { class: "bet-sets" }, ...sets.map(betSet)),
+      ];
+    }));
   }
 
   /* ---------- fixture list ---------- */
@@ -269,6 +309,7 @@
   function renderFiltered() {
     const fixtures = visibleFixtures();
     if (!fixtures.some((f) => f.match.id === state.selectedId)) state.selectedId = fixtures[0]?.match.id ?? null;
+    renderBets();
     renderFixtures(fixtures);
     renderMatch();
   }

@@ -39,7 +39,7 @@ body {
 }
 h1, h2, h3, p { margin: 0; }
 h2 { font-size: 19px; line-height: 1.25; }
-h3 { font-size: 15px; }
+h3, h4 { font-size: 15px; margin: 0; }
 .note { color: var(--ink-2); font-size: 13px; margin-top: 4px; max-width: 90ch; }
 :focus-visible { outline: 2px solid var(--home); outline-offset: 2px; }
 
@@ -68,6 +68,19 @@ main, footer { max-width: 1360px; margin: 0 auto; padding: 20px; }
 
 select:disabled { opacity: 0.6; }
 .status { margin: 0 0 16px; max-width: 75ch; white-space: pre-line; }
+
+/* ---------- suggested bets ---------- */
+.panel.bets-panel { margin: 0 0 20px; }
+.bets-panel h3 { margin-top: 16px; }
+.bet-sets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px 28px; margin-top: 14px; }
+.bet-set { border-top: 2px solid var(--ink); padding-top: 10px; }
+.bet-set.risky { border-top-color: var(--away); }
+.bet-set .total { font-size: 24px; font-weight: 650; line-height: 1.2; margin-top: 4px; }
+.bet-set .chance { color: var(--ink-2); font-size: 13px; }
+.bet-set ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.bet-set li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 7px 0; border-top: 1px solid var(--rule); font-size: 14px; }
+.bet-set li > span:nth-child(2) { font-variant-numeric: tabular-nums; }
+.bet-set li .game { grid-column: 1 / -1; color: var(--ink-2); font-size: 12px; }
 
 /* ---------- fixture coupon ---------- */
 .layout { display: grid; grid-template-columns: minmax(330px, 400px) minmax(0, 1fr); gap: 20px; align-items: start; }
@@ -156,6 +169,8 @@ summary { cursor: pointer; color: var(--ink-2); }
 .panel summary { font-weight: 600; color: var(--ink); }
 footer { color: var(--ink-2); font-size: 13px; padding-top: 0; }
 
+@media (max-width: 1100px) { .bet-sets { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .bet-sets { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 1100px) { .match .pair { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 820px) {
   main { padding: 14px; }

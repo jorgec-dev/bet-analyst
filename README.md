@@ -1,62 +1,199 @@
-# bet-analyst
-A small project to perform analysis and forecast soccer bets
+# Bet Analyst
 
-## Run it
-Needs Node.js 22.13 or newer. There are no packages to install.
+A local dashboard that estimates the odds of upcoming football (soccer) games from each team's
+last 15 results. It currently covers the Portuguese Primeira Liga.
 
-1. Get a free API key at https://www.football-data.org/client/register
-2. Copy `.env.example` to `.env` and paste the key after `FOOTBALL_DATA_API_KEY=`
-3. Run `npm start` and open http://localhost:3000
+Matches come from [football-data.org](https://www.football-data.org/) and are stored in a SQLite
+database on your computer.
 
-To see the page with invented data and no key, open http://localhost:3000/?demo
-(or `index.html?demo` straight from disk).
+> The odds are statistical estimates, not betting advice. They have not been compared with
+> bookmaker odds, and the model knows nothing about injuries, suspensions or line-ups.
 
-Run the tests with `npm test`.
+## What it shows
 
-Run `npm run backtest` to replay finished Primeira Liga games through the model and score its
-odds. It reads the database, and only needs the API key if something is missing there.
+- **Suggested bets** for the matchday: the best single bet, the two best combined, the five best
+  combined, and a high-risk pair.
+- **Upcoming games** with fair odds for a home win (1), draw (X) and away win (2), filtered by
+  matchday or team. Fair odds are 1 divided by the chance, with no bookmaker margin.
+- **Each game in detail:** win, draw and loss chances, expected goals, correct scores, over/under
+  goals, both teams to score and double chance.
+- **Recent form:** goals in each of the last 15 games, points collected, and the two teams side
+  by side.
+- **All teams** ranked by points from their last 15 games, with attack and defence ratings.
 
-## Leagues
-Only Primeira Liga (Portugal) is loaded for now. To add leagues, edit `ENABLED` near the top
-of `server.js` and restart the server. La Liga, Premier League, Serie A, Champions League and
-Europa League are ready to use. With more than one league, the page shows a league menu.
+## Get started
 
-The Europa League is not in football-data.org's free plan, so it needs a paid key.
-If yours allows more than 10 requests a minute, raise `FOOTBALL_DATA_REQUESTS_PER_MINUTE` in `.env`.
+You need [Node.js](https://nodejs.org/) 22.13 or newer. There are no packages to install.
+
+1. Get a free API key from [football-data.org](https://www.football-data.org/client/register).
+2. In the project folder, copy the example settings file:
+
+   ```
+   cp .env.example .env
+   ```
+
+3. Open `.env` and paste your key after `FOOTBALL_DATA_API_KEY=`.
+4. Start the server, then open <http://localhost:3000>:
+
+   ```
+   npm start
+   ```
+
+The first start downloads four seasons and creates the database.
+
+To look around without a key, open <http://localhost:3000/?demo>. It uses invented teams and results.
+
+### Commands
+
+| Command | What it does |
+|---|---|
+| `npm start` | Starts the page at <http://localhost:3000> |
+| `npm test` | Runs the automated tests |
+| `npm run backtest` | Replays finished Primeira Liga games and scores the model's odds and suggested bets |
+
+### Settings
+
+These go in `.env`. Restart the server after changing them.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `FOOTBALL_DATA_API_KEY` | none | Your football-data.org key |
+| `PORT` | 3000 | Port the page runs on |
+| `FOOTBALL_DATA_REQUESTS_PER_MINUTE` | 10 | Your plan's request limit; 10 is the free plan |
+
+Git ignores `.env`, and the key is never sent to the browser. Do not put it in any other file.
+
+## How the odds are worked out
+
+1. **Last 15 games.** Only finished league games count. If a team has fewer than 15 this season, last
+   season's games are added, then its games from other leagues. If either team still has fewer than
+   15, the game gets no odds.
+2. **Ratings.** Goals scored and conceded are compared with the league average, giving each team an
+   attack and a defence rating.
+3. **Expected goals.** The ratings are combined with the league's average home and away goals.
+4. **Chances.** A Poisson distribution turns expected goals into the chance of every score, and those
+   add up to the odds shown.
+
+Three corrections are applied because they scored better on seasons they were not tuned on: ratings
+are pulled toward average, total goals are pulled further, and 0-0 and 1-1 get extra weight. Their
+settings are at the top of `js/model.js`. Adjusting for opponent strength, rating home and away
+games separately and favouring recent games were tried and did not help.
+
+## How the bets are chosen
+
+Each country league gets four sets per matchday:
+
+| Set | What it is |
+|---|---|
+| Best single bet | The likeliest result of the matchday |
+| Two best bets combined | The two likeliest; both must win |
+| Five best bets combined | The five likeliest; all must win |
+| High risk, high return | Two results the model gives 40% or less; both must win |
+
+- The first three sets use a win or a "win or draw" (double chance), with fair odds of at least 1.30.
+  Shorter odds pay almost nothing.
+- The high-risk pair uses a home win, draw or away win, with fair odds of at least 2.50 each.
+- A set never has two bets on the same game, because those depend on each other.
+- Goals bets are left out, because the model does not clearly beat the league average there.
+- With "Next games" selected, the page uses the first matchday with at least five games left to play.
+  Choose a matchday to see its bets. Games already started are not used.
+
+"Best" means likeliest to win, not best value. The project has no bookmaker prices, so compare them
+yourself: by the model's numbers, a bet is only worth it if the bookmaker pays more than the fair odds.
+
+The rules are in `js/bets.js`. Cups have no suggested bets.
+
+## How accurate is it?
+
+`npm run backtest` predicts each finished game using only the results known before kick-off. On
+649 Primeira Liga games from August 2024 to December 2026:
+
+| | Result |
+|---|---|
+| Right result picked | 54.4% (always picking the home team: 41.4%) |
+| Home, draw and away chances | Clearly better than using league averages |
+| Over 2.5 goals | Slightly better than the league average, but not by a clear margin |
+| Both teams to score | No better than the league average |
+
+The suggested bets, replayed over 83 matchdays:
+
+| Set | Won | Expected by the model |
+|---|---|---|
+| Best single bet | 65 | 61.6 |
+| Two best bets combined | 50 | 44.2 |
+| Five best bets combined | 14 | 12.3 |
+| High risk, high return | 6 | 10.2 |
+
+All four are within normal luck for 83 matchdays. That shows the chances are believable, not that the
+bets make a profit: bookmaker prices include a margin and were not part of the test.
+
+The model's settings and the betting rules were chosen using these same seasons, so expect new games to go slightly worse.
+Run the backtest after any change to the model, and keep the change only if it scores better.
 
 ## The database
-Every match loaded is stored in `data/bet-analyst.db`, a SQLite file made on the first start. It holds
-the current season and the three before it, and older seasons are kept as new ones begin.
 
-- Finished seasons are fetched once.
-- The current season is fetched again when a game should have ended since the last time (at most
-  every 10 minutes), and once a day for rescheduled games.
-- If football-data.org cannot be reached, the page shows the stored matches and says so.
+Everything downloaded is kept in `data/bet-analyst.db`: competitions, teams, and matches with
+half-time and full-time scores. Ratings and odds are worked out from the matches each time, so they
+are not stored.
 
-The file is not in git. To back it up, stop the server and copy it. If you delete it, the next
-start loads everything again. The last 15 games, ratings and odds are worked out from the
-matches each time, not stored.
+The server contacts football-data.org only when it needs to:
 
-## The model
-Goals follow a Poisson distribution based on each team's last 15 games. Three corrections were
-kept because they scored better on past Primeira Liga seasons they were not tuned on: ratings are
-pulled toward average, total goals even more so, and draws get a little extra weight. The settings
-are the constants at the top of `js/model.js`. Opponent strength, extra weight for recent games
-and separate home and away ratings were tried and did not help.
+- **Finished seasons** are downloaded once.
+- **The current season** is refreshed when the page is opened after a game should have ended (at most
+  every 10 minutes), or when the last refresh is more than a day old.
+- **If the site cannot be reached,** the page shows the stored matches and says so.
 
-## How it fits together
-- `server.js` serves the page and its matches.
-- `lib/store.js` is the database, `lib/matches.js` decides when stored matches need refreshing,
-  and `lib/api.js` calls football-data.org. The key stays here and is never sent to the browser.
-- `js/data.js` loads matches from the server, `js/model.js` works out the odds,
-  `js/charts.js` draws the charts and `js/app.js` renders the page.
+The database is not in git. To back it up, stop the server and copy the file. If you delete it, the
+next start downloads the current season and the three before it again.
 
-Odds use each team's last 15 finished games:
-- In a league, only league games count. If this season has fewer than 15, the server adds
-  last season's games, then the team's games from other leagues.
-- In the Champions League and Europa League, games from that competition and from the
-  team's own league count. Differences in strength between leagues are not adjusted for.
+## Adding leagues
 
-Collecting older games can take a few minutes because of the request limit. The page
-shows what it has and fills in the rest.
-A game gets no odds if either team still has fewer than 15.
+Only Primeira Liga is switched on. To add more, edit `ENABLED` near the top of `server.js` and restart:
+
+```js
+const ENABLED = ["PPL", "PD", "PL"];
+```
+
+| Code | Competition | Free plan |
+|---|---|---|
+| `PPL` | Primeira Liga, Portugal | Yes |
+| `PD` | La Liga, Spain | Yes |
+| `PL` | Premier League, England | Yes |
+| `SA` | Serie A, Italy | Yes |
+| `CL` | Champions League | Yes |
+| `EL` | Europa League | No, needs a paid plan |
+
+With more than one league, the page adds a menu to show them all or one at a time.
+
+- The model has only been tested on Primeira Liga.
+- For the Champions League and Europa League, a team's last 15 games include its own league. The odds
+  do not account for some leagues being stronger than others.
+- Collecting older games for European teams can take a few minutes on the free plan. The page fills
+  in the missing odds as they arrive.
+
+## Project structure
+
+| Path | Purpose |
+|---|---|
+| `server.js` | Serves the page and its matches; `ENABLED` sets the leagues |
+| `lib/api.js` | Calls football-data.org within the request limit |
+| `lib/matches.js` | Decides when to refresh and collects each team's games |
+| `lib/store.js` | The database; all SQL is here |
+| `index.html`, `css/` | The page and its styles |
+| `js/app.js` | Filters and page rendering |
+| `js/model.js` | The prediction model |
+| `js/bets.js` | Picks the four sets of bets |
+| `js/charts.js` | Charts and tooltips |
+| `js/data.js`, `js/dummy-data.js` | Loads matches from the server; invented data for `?demo` |
+| `scripts/backtest.js` | Scores the model and the suggested bets on finished games |
+| `test/` | Automated tests |
+
+## Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| "No API key yet" | Check that `.env` is next to `server.js` and not named `.env.txt`, then restart the server |
+| "Port 3000 is in use" | The server may already be running. Stop it, or set another `PORT` in `.env` |
+| "request limit is reached" | Wait the number of seconds shown, then reload |
+| "Your football-data.org plan does not include this data" | That competition needs a paid plan |
+| `npm start` fails mentioning `node:sqlite` | Update Node.js to 22.13 or newer |

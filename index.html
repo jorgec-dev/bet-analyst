@@ -28,6 +28,12 @@
     <p id="status" class="status" role="status">Loading matches…</p>
 
     <div id="results" hidden>
+    <section id="bets-panel" class="panel bets-panel" aria-labelledby="bets-title">
+      <h2 id="bets-title">Suggested bets</h2>
+      <p class="note">Picked from match results only. Fair odds have no bookmaker margin: by the model's numbers, a bet is only worth it if the bookmaker pays more than the fair odds.</p>
+      <div id="bets"></div>
+    </section>
+
     <div class="layout">
       <section class="coupon" aria-labelledby="coupon-title">
         <h2 id="coupon-title">Upcoming games</h2>
@@ -51,6 +57,7 @@
   <script src="js/dummy-data.js"></script>
   <script src="js/data.js"></script>
   <script src="js/model.js"></script>
+  <script src="js/bets.js"></script>
   <script src="js/charts.js"></script>
   <script src="js/app.js"></script>
 </body>
