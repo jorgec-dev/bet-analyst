@@ -46,6 +46,17 @@ test("saving a season again updates it without duplicates and drops removed game
   assert.equal(store.syncedAt("PPL/2026"), 2);
 });
 
+test("an old copy of a match does not undo a newer result", (t) => {
+  const { store } = setup(t, {});
+  const save = (m) => store.saveSeason("PPL", 2026, [m], { time: 1, isCurrent: true });
+  const status = () => store.seasonMatches("PPL", 2026)[0].status;
+  save(match(1, { lastUpdated: "2026-12-28T20:45:00Z" }));
+  save({ ...coming(1, "2026-12-01T20:00:00Z"), lastUpdated: "2026-12-28T14:00:00Z" });
+  assert.equal(status(), "FINISHED");
+  save({ ...coming(1, "2026-12-01T20:00:00Z"), lastUpdated: "2026-12-28T21:00:00Z" });
+  assert.equal(status(), "TIMED"); // a newer correction is still taken
+});
+
 test("a save that fails halfway changes nothing", (t) => {
   const { store } = setup(t, {});
   store.saveSeason("PPL", 2026, [match(1)], { time: 1, isCurrent: true });
@@ -54,17 +65,20 @@ test("a save that fails halfway changes nothing", (t) => {
   assert.equal(store.syncedAt("PPL/2026"), 1);
 });
 
-test("the current season is asked for again only when a result is due, or once a day", async (t) => {
+test("the current season is asked for again during games, when a result is due, or once a day", async (t) => {
   const app = setup(t, { [CURRENT]: [...finished(1, 15), coming(50, "2026-12-28T20:00:00Z"), coming(51, "2027-01-10T20:00:00Z")] });
   const callsAt = async (hours) => { app.clock.time = START + hours * HOUR; await app.loadCompetition("PPL"); return app.calls.length; };
   assert.equal(await callsAt(0), 1);
-  assert.equal(await callsAt(9), 1);     // the 20:00 game is still being played
-  assert.equal(await callsAt(10), 2);    // it should be over by now
-  assert.equal(await callsAt(10.1), 2);  // no result yet, but asked a moment ago
+  assert.equal(await callsAt(7.9), 1);   // nothing has started
+  assert.equal(await callsAt(8), 2);     // the 20:00 game kicks off
+  assert.equal(await callsAt(8.01), 2);  // asked less than a minute ago
+  assert.equal(await callsAt(8.02), 3);
+  assert.equal(await callsAt(11.1), 4);  // still no result long after the end
+  assert.equal(await callsAt(11.2), 4);  // so it slows down to every 10 minutes
   app.api[CURRENT][15] = match(50, { utcDate: "2026-12-28T20:00:00Z" });
-  assert.equal(await callsAt(10.5), 3);
-  assert.equal(await callsAt(30), 3);    // the result is in
-  assert.equal(await callsAt(35), 4);    // daily check
+  assert.equal(await callsAt(11.5), 5);
+  assert.equal(await callsAt(30), 5);    // the result is in
+  assert.equal(await callsAt(36), 6);    // daily check
 });
 
 test("past seasons are fetched once, even after a restart", async (t) => {

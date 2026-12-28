@@ -11,10 +11,16 @@ database on your computer.
 
 ## What it shows
 
-The page has four tabs: Games, Suggested bets, League table and Team form.
+The page has four tabs: Games, Suggested bets, League table and Team form. Select a suggested bet to
+open its game, or a team in either table to see its upcoming games. The arrows beside the matchday
+menu move one matchday at a time.
 
+- **Live now,** above every tab: the score of each game being played, updated every minute. When
+  nothing is on, it shows the next game. Scores are delayed on football-data.org's free plan.
 - **Suggested bets** for the matchday: the best single bet, the two best combined, the five best
   combined, and a high-risk pair.
+- **Return calculator,** below the suggested bets: type a stake and the bookmaker's odds to see the
+  return and profit, and what the bet would gain or lose on average if the model is right.
 - **Upcoming games** with fair odds for a home win (1), draw (X) and away win (2), filtered by
   matchday or team. Fair odds are 1 divided by the chance, with no bookmaker margin.
 - **Each game in detail:** win, draw and loss chances, expected goals, correct scores, over/under
@@ -145,11 +151,15 @@ are not stored.
 The server contacts football-data.org only when it needs to:
 
 - **Finished seasons** are downloaded once.
-- **The current season** is refreshed when the page is opened after a game should have ended (at most
-  every 10 minutes), or when the last refresh is more than a day old.
+- **The current season** is refreshed only while the page is open: every minute during games, at most
+  every 10 minutes when a result is late, and otherwise once a day.
 - **If the site cannot be reached,** the page shows the stored matches and says so.
 
-The database is not in git. To back it up, stop the server and copy the file. If you delete it, the
+**Team icons** are downloaded the first time they are needed and kept in `data/crests/`, one file per
+team. They are checked for a new version about once a season. If one is missing, the page shows the
+team's three letters. Club badges are usually trademarks, so keep them out of git.
+
+Nothing in `data/` is in git. To back up the database, stop the server and copy the file. If you delete it, the
 next start downloads the current season and the three before it again.
 
 ## Adding leagues
@@ -184,11 +194,14 @@ With more than one league, the page adds a menu to show them all or one at a tim
 | `server.js` | Serves the page and its matches; `ENABLED` sets the leagues |
 | `lib/api.js` | Calls football-data.org within the request limit |
 | `lib/matches.js` | Decides when to refresh and collects each team's games |
+| `lib/crests.js` | Downloads and keeps the team icons |
 | `lib/store.js` | The database; all SQL is here |
 | `index.html`, `css/` | The page and its styles |
 | `js/app.js` | Navigation, filters and page rendering |
 | `js/model.js` | The prediction model |
 | `js/bets.js` | Picks the four sets of bets |
+| `js/calculator.js` | Works out what a bet returns |
+| `js/live.js` | Finds the games being played now and when to refresh |
 | `js/standings.js` | Works out the league table |
 | `js/charts.js` | Charts and tooltips |
 | `js/data.js`, `js/dummy-data.js` | Loads matches from the server; invented data for `?demo` |

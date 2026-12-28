@@ -8,7 +8,8 @@ const path = require("node:path");
 
 const { createClient, ApiError } = require("./lib/api.js");
 const { createMatches, COMPETITIONS } = require("./lib/matches.js");
-const { openStore, DATABASE_FILE } = require("./lib/store.js");
+const { createCrests } = require("./lib/crests.js");
+const { openStore, DATA_FOLDER, DATABASE_FILE } = require("./lib/store.js");
 
 // The leagues the page loads. The first one is shown when it opens.
 // Add codes from lib/matches.js to bring others back, for example ["PPL", "PD", "PL", "SA", "CL"].
@@ -18,7 +19,7 @@ const TYPES = { ".html": "text/html", ".css": "text/css", ".js": "text/javascrip
 // Only these files are ever served, so .env and server.js stay private.
 const PUBLIC = /^\/(index\.html|css\/[\w-]+\.css|js\/[\w-]+\.js)$/;
 
-function createServer({ matches, enabled = ENABLED }) {
+function createServer({ matches, crests = async () => null, enabled = ENABLED }) {
   const send = (res, status, type, body) => {
     res.writeHead(status, {
       "Content-Type": `${type}; charset=utf-8`,
@@ -39,6 +40,13 @@ function createServer({ matches, enabled = ENABLED }) {
     }
   }
 
+  async function handleCrest(res, id) {
+    const image = await crests(id).catch((error) => console.error(error)); // the page can do without it
+    if (!image) return send(res, 404, "text/plain", "Not found");
+    res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "max-age=86400", "X-Content-Type-Options": "nosniff" });
+    res.end(image);
+  }
+
   return http.createServer((req, res) => {
     if (req.method !== "GET") return send(res, 405, "text/plain", "Method not allowed");
     const [pathname, query = ""] = req.url.split("?");
@@ -46,6 +54,8 @@ function createServer({ matches, enabled = ENABLED }) {
     if (pathname === "/api/leagues") {
       return sendJson(res, 200, enabled.map((code) => ({ code, name: COMPETITIONS[code].name, country: COMPETITIONS[code].country })));
     }
+    const crest = /^\/crests\/(\d{1,9})\.png$/.exec(pathname);
+    if (crest) return handleCrest(res, Number(crest[1]));
     const file = pathname === "/" ? "/index.html" : pathname;
     if (!PUBLIC.test(file)) return send(res, 404, "text/plain", "Not found");
     fs.readFile(path.join(__dirname, file), (error, body) =>
@@ -59,8 +69,10 @@ if (require.main === module) {
   const apiKey = process.env.FOOTBALL_DATA_API_KEY || "";
   const port = Number(process.env.PORT) || 3000;
   const perMinute = Number(process.env.FOOTBALL_DATA_REQUESTS_PER_MINUTE) || 10;
-  const matches = createMatches({ store: openStore(DATABASE_FILE), get: createClient({ apiKey, perMinute }) });
-  createServer({ matches })
+  const store = openStore(DATABASE_FILE);
+  const crests = createCrests({ folder: path.join(DATA_FOLDER, "crests"), isKnown: store.hasTeam });
+  const matches = createMatches({ store, get: createClient({ apiKey, perMinute }) });
+  createServer({ matches, crests })
     .on("error", (error) => {
       console.error(error.code === "EADDRINUSE" ? `Port ${port} is in use. Set another PORT in .env.` : error);
       process.exit(1);
