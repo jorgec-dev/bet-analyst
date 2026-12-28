@@ -18,12 +18,13 @@ menu move one matchday at a time.
 
 - **Live now,** above every tab: the score of each game being played, updated every minute. When
   nothing is on, it shows the next game. Scores are delayed on football-data.org's free plan.
-- **Suggested bets:** five sets for each league's matchday, and eight sets over all leagues under
+- **Suggested bets:** six sets for each league's matchday, and ten sets over all leagues under
   **Combined**.
 - **Return calculator,** below the suggested bets: type a stake and the bookmaker's odds to see the
   return and profit, and what the bet would gain or lose on average if the model is right.
 - **Upcoming games** with fair odds for a home win (1), draw (X) and away win (2), filtered by
-  matchday or team. Fair odds are 1 divided by the chance, with no bookmaker margin.
+  matchday or team. The nearest games come first, with a button to show more. Fair odds are 1 divided
+  by the chance, with no bookmaker margin.
 - **Each game in detail:** win, draw and loss chances, expected goals, correct scores, over/under
   goals, both teams to score and double chance.
 - **Recent form:** goals in each of the last 15 games, points collected, and the two teams side
@@ -96,7 +97,7 @@ games separately and favouring recent games were tried and did not help.
 
 ## How the bets are chosen
 
-Each league gets five sets per matchday:
+Each league gets six sets per matchday:
 
 | Set | What it is |
 |---|---|
@@ -105,8 +106,9 @@ Each league gets five sets per matchday:
 | Five best bets combined | The five likeliest; all must win |
 | High risk, high return | Two results the model gives 40% or less; both must win |
 | Goals by three teams | The three teams likeliest to score at least 1, 2 or 3 goals; all must win |
+| Safe bet, three teams | The three teams least likely to lose; each must win or draw |
 
-**Combined** picks from all leagues together and has eight sets: the first four above, plus:
+**Combined** picks from all leagues together and has ten sets: the first four and the safe bet above, plus:
 
 | Set | What it is |
 |---|---|
@@ -114,17 +116,18 @@ Each league gets five sets per matchday:
 | Ten best bets combined | The ten likeliest results |
 | High risk, ten bets | Ten results the model gives 40% or less. It almost never wins |
 | Goals by the top teams | One goals bet for each of the top three teams of every league table |
-
+| Safe bet, ten teams | The ten teams least likely to lose; each must win or draw |
 
 - Sets of best bets use a win or a "win or draw" (double chance), with fair odds of at least 1.30.
   Shorter odds pay almost nothing.
+- Safe bets have no lowest odds, because safety comes first, so they pay the least.
 - High-risk sets use a home win, draw or away win, with fair odds of at least 2.50 each.
 - Goals bets use the likeliest number of goals for a team with fair odds of at least 1.30.
 - A set never has two bets on the same game, because those depend on each other. The exception is
   two top teams playing each other, and their joint chance is worked out from the score chances.
 - Combined uses each team's next game in the week from the next kick-off, because matchday numbers
   differ between leagues. Teams without a game that week are left out.
-- With "Next games" selected, the page uses the first matchday with at least five games left to play.
+- In Suggested bets, with "Upcoming games" selected, the page uses the first matchday with at least five games left to play.
   Choose a matchday in the Suggested bets tab to see its bets. Games already started are not used.
 
 "Best" means likeliest to win, not best value. The project has no bookmaker prices, so compare them
@@ -159,6 +162,7 @@ number the model expected:
 | Five best bets combined | 14 / 12.3 | 10 / 15.2 | 15 / 15.7 | 13 / 15.6 |
 | High risk, high return | 6 / 10.2 | 6 / 11.8 | 10 / 11.6 | 11 / 11.8 |
 | Goals by three teams | 36 / 32.4 | 38 / 36.4 | 32 / 37.2 | 43 / 36.5 |
+| Safe bet, three teams | 62 / 57.8 | 53 / 59.4 | 53 / 56.4 | 60 / 59.0 |
 
 Each result is within normal luck for its league. Added together, though, the high-risk pair won 33
 times against 45 expected, so its chances are probably a little too high.
@@ -175,8 +179,11 @@ The combined sets, replayed week by week over the four country leagues:
 | High risk, high return | 14 of 95 | 14.1 |
 | High risk, ten bets | 0 of 93 | 0.0 |
 | Goals by the top teams | 5 of 92 | 3.5 |
+| Safe bet, three teams | 75 of 95 | 75.7 |
+| Safe bet, ten teams | 15 of 93 | 24.7 |
 
-All are within normal luck. None of this shows that the
+All but one are within normal luck. The ten-team safe bet won clearly less often than expected: small
+errors in each chance add up over ten bets, so treat its chance as too high. None of this shows that the
 bets make a profit: bookmaker prices include a margin and were not part of the test.
 
 The model's settings and the betting rules were chosen on the Primeira Liga seasons and are used

@@ -1,6 +1,6 @@
 /*
- * The sets of bets, picked from the model's chances: five for a league's matchday
- * and eight for all leagues combined. No DOM access here.
+ * The sets of bets, picked from the model's chances: six for a league's matchday
+ * and ten for all leagues combined. No DOM access here.
  */
 window.BetAnalyst = window.BetAnalyst || {};
 
@@ -22,6 +22,8 @@ BetAnalyst.bets = (() => {
     risky10: "High risk, ten bets",
     goals: "Goals by three teams",
     topGoals: "Goals by the top teams",
+    safe: "Safe bet, three teams",
+    safe10: "Safe bet, ten teams",
   };
   // A game moved further than this from the rest of its matchday is left out.
   const MATCHDAY_SPREAD = 4 * 24 * 60 * 60 * 1000;
@@ -105,19 +107,22 @@ BetAnalyst.bets = (() => {
     return {
       best: ranked(rated, ["1", "2", "1X", "X2"], MIN_ODDS),
       risky: ranked(rated, ["1", "X", "2"], MIN_RISKY_ODDS),
+      // Safety comes first here, so odds shorter than MIN_ODDS are allowed.
+      safe: ranked(rated, ["1X", "X2"], 1),
     };
   }
 
-  // The five sets of one league's matchday. Returns { games, sets }.
+  // The six sets of one league's matchday. Returns { games, sets }.
   function betSets(fixtures, matchday) {
     const wanted = new Set(matchdayGames(fixtures.map((f) => f.match), matchday).map((m) => m.id));
     const rated = fixtures.filter((f) => f.prediction && wanted.has(f.match.id));
-    const { best, risky } = choices(rated);
+    const { best, risky, safe } = choices(rated);
     return {
       games: rated.length,
       sets: [
         makeSet("single", best, 1), makeSet("double", best, 2), makeSet("five", best, 5), makeSet("risky", risky, 2),
         makeSet("goals", rated.map((f) => likeliest(goals(f))).filter(Boolean).sort(byChance), 3),
+        makeSet("safe", safe, 3),
       ],
     };
   }
@@ -135,11 +140,11 @@ BetAnalyst.bets = (() => {
     });
   }
 
-  // The eight sets over all leagues. topTeams: ids of the top three of each table.
+  // The ten sets over all leagues. topTeams: ids of the top three of each table.
   // Returns { fixtures, sets }, with the rated games they were chosen from.
   function combinedSets(allFixtures, topTeams) {
     const rated = roundGames(allFixtures).filter((f) => f.prediction);
-    const { best, risky } = choices(rated);
+    const { best, risky, safe } = choices(rated);
     const topGoals = [...new Set(topTeams)]
       .map((id) => likeliest(rated.flatMap(goals).filter((b) => b.team.id === id)))
       .filter(Boolean).sort(byChance);
@@ -149,6 +154,7 @@ BetAnalyst.bets = (() => {
         makeSet("single", best, 1), makeSet("double", best, 2), makeSet("five", best, 5), makeSet("risky", risky, 2),
         makeSet("three", best, 3), makeSet("ten", best, 10), makeSet("risky10", risky, 10),
         makeSet("topGoals", topGoals, topGoals.length),
+        makeSet("safe", safe, 3), makeSet("safe10", safe, 10),
       ],
     };
   }

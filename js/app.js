@@ -18,9 +18,10 @@
     leagues: new Map(), // code -> { analysis, matches, updatedAt, pending, notice } or { error }
     league: null, // code of the chosen league
     combined: false, // Suggested bets shows all leagues together
-    matchday: "next", team: "all", selectedId: null,
+    matchday: "upcoming", team: "all", selectedId: null,
+    listed: 0, // games shown in the list; see visibleFixtures
   };
-  const NEXT_GAMES_WINDOW = 6 * 24 * 60 * 60 * 1000; // from the first upcoming kick-off
+  const LIST_STEP = 20; // upcoming games listed at first, and added by "Show more games"
   const REFRESH_DELAY = 15 * 1000; // while the server is still collecting results
   const RETRY_DELAY = 30 * 1000; // after a league could not be loaded at all
 
@@ -109,11 +110,11 @@
     location.hash = "games";
   }
   const openGame = ({ competition, match }) => openGames(
-    { league: competition.code, matchday: match.matchday ?? "all", team: "all", selectedId: match.id },
+    { league: competition.code, matchday: match.matchday ?? "upcoming", team: "all", selectedId: match.id },
     () => { if (isNarrow()) showMatchPanel("instant"); else $("match").focus({ preventScroll: true }); });
   function teamLink(team) {
     const button = el("button", { type: "button", class: "team-link", title: `See ${team.name}'s upcoming games` }, teamName(team));
-    button.addEventListener("click", () => openGames({ matchday: "all", team: team.id, selectedId: null }));
+    button.addEventListener("click", () => openGames({ matchday: "upcoming", team: team.id, selectedId: null }));
     return button;
   }
 
@@ -153,6 +154,8 @@
     risky: "Two results the model gives 40% or less. Both must win",
     risky10: "Ten results the model gives 40% or less. All must win",
     goals: "The three likeliest teams to reach a number of goals. All must win",
+    safe: "The three teams least likely to lose. Each must win or draw",
+    safe10: "The ten teams least likely to lose. Each must win or draw. In past weeks it won less often than the chance shown",
     topGoals: "Goals by the top three of each league table that play this week. All must win",
   };
   // Long combinations need smaller chances and bigger odds than single games.
@@ -335,15 +338,19 @@
   const leagueFixtures = () =>
     chosenAnalyses().flatMap((a) => a.fixtures).sort((a, b) => Date.parse(a.match.utcDate) - Date.parse(b.match.utcDate));
 
+  const anyMatchday = () => state.matchday === "upcoming";
+
+  // The games to list, and how many more there are. A whole season is long, so
+  // it is listed in steps. One matchday or one team is always shown in full.
   function visibleFixtures() {
-    const fixtures = leagueFixtures();
-    const windowEnd = fixtures.length ? Date.parse(fixtures[0].match.utcDate) + NEXT_GAMES_WINDOW : 0;
-    const inPeriod = (match) =>
-      state.matchday === "all" ||
-      (state.matchday === "next" ? Date.parse(match.utcDate) < windowEnd : match.matchday === Number(state.matchday));
-    return fixtures.filter(({ match }) =>
-      inPeriod(match) &&
+    const games = leagueFixtures().filter(({ match }) =>
+      (anyMatchday() || match.matchday === Number(state.matchday)) &&
       (state.team === "all" || [match.homeTeam.id, match.awayTeam.id].includes(Number(state.team))));
+    if (!anyMatchday() || state.team !== "all") return { fixtures: games, more: 0 };
+    // Never stop halfway through a day, or before the selected game.
+    let end = Math.max(LIST_STEP, state.listed, games.findIndex((f) => f.match.id === state.selectedId) + 1);
+    while (end < games.length && kickoffDay(games[end].match) === kickoffDay(games[end - 1].match)) end++;
+    return { fixtures: games.slice(0, end), more: Math.max(0, games.length - end) };
   }
 
   function fixtureButton({ match, prediction }) {
@@ -367,7 +374,7 @@
     return button;
   }
 
-  function renderFixtures(fixtures) {
+  function renderFixtures({ fixtures, more }) {
     if (!fixtures.length) {
       $("fixtures").replaceChildren(el("p", { class: "empty" }, leagueFixtures().length
         ? "No upcoming games match these filters."
@@ -383,6 +390,16 @@
         nodes.push(el("div", { class: "day" }, el("div", {}, day), el("span", {}, "1"), el("span", {}, "X"), el("span", {}, "2")));
       }
       nodes.push(fixtureButton(fixture));
+    }
+    if (more) {
+      const button = el("button", { type: "button", class: "show-more" }, `Show more games (${more} left)`);
+      button.addEventListener("click", () => {
+        state.listed = fixtures.length + LIST_STEP;
+        renderFixtures(visibleFixtures());
+        // Carry on from the first new game.
+        $("fixtures").querySelectorAll(".fixture")[fixtures.length]?.focus({ preventScroll: true });
+      });
+      nodes.push(button);
     }
     // A background refresh must not take the keyboard focus away.
     const focusedId = document.activeElement?.dataset?.id;
@@ -570,16 +587,17 @@
   }
 
   function renderFiltered() {
-    const fixtures = visibleFixtures();
+    const list = visibleFixtures();
+    const { fixtures } = list;
     if (!fixtures.some((f) => f.match.id === state.selectedId)) {
       // Open on a game with odds when there is one.
       state.selectedId = (fixtures.find((f) => f.prediction) || fixtures[0])?.match.id ?? null;
     }
-    renderFixtures(fixtures);
+    renderFixtures(list);
     renderMatch();
   }
 
-  // The arrows beside the matchday menu. From "Next games" they start at the matchday being shown.
+  // The arrows beside the matchday menu. From "Upcoming games" they start at the matchday being shown.
   function setSteps() {
     const days = [...$("filter-matchday").options].map((o) => Number(o.value)).filter(Boolean);
     const current = Number(state.matchday) || bets.nextMatchday(leagueFixtures());
@@ -618,10 +636,10 @@
     const matchdays = [...new Set(leagueFixtures().map((f) => f.match.matchday))].filter(Boolean).sort((a, b) => a - b);
     const teams = new Map(chosenAnalyses().flatMap((a) => a.profiles.map((p) => [p.team.id, p.team.name])));
     $("filter-matchday").replaceChildren(
-      option("next", "Next games"), option("all", "All upcoming"), ...matchdays.map((d) => option(d, `Matchday ${d}`)));
+      option("upcoming", "Upcoming games"), ...matchdays.map((d) => option(d, `Matchday ${d}`)));
     $("filter-team").replaceChildren(option("all", "All teams"),
       ...[...teams].sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => option(id, name)));
-    if (!["next", "all"].includes(state.matchday) && !matchdays.includes(Number(state.matchday))) state.matchday = "next";
+    if (!matchdays.includes(Number(state.matchday))) state.matchday = "upcoming";
     if (state.team !== "all" && !teams.has(Number(state.team))) state.team = "all";
     $("filter-matchday").value = state.matchday;
     $("filter-team").value = state.team;
@@ -664,7 +682,7 @@
         state.combined = code === COMBINED;
         // Matchday numbers do not carry over from one league to another.
         if (!state.combined && code !== state.league) {
-          Object.assign(state, { league: code, matchday: state.matchday === "all" ? "all" : "next" });
+          Object.assign(state, { league: code, matchday: "upcoming", listed: 0 });
         }
         renderAll();
       });

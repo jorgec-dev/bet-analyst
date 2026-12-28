@@ -14,15 +14,17 @@ const fixture = (home, draw, extra = {}) => ({
 });
 const round = (extra) => [[.7, .2], [.6, .25], [.5, .25], [.45, .3], [.4, .3], [.35, .3], [.2, .25]].map(([h, d]) => fixture(h, d, extra));
 
-test("makes the five sets with one bet per game", () => {
+test("makes the six sets with one bet per game", () => {
   const { games, sets } = betSets(round(), 1);
   assert.equal(games, 7);
-  assert.deepEqual(sets.map((s) => s.bets.length), [1, 2, 5, 2, 3]);
+  assert.deepEqual(sets.map((s) => s.bets.length), [1, 2, 5, 2, 3, 3]);
   for (const { bets, chance } of sets) {
     assert.equal(new Set(bets.map((b) => b.match.id)).size, bets.length);
     assert.ok(Math.abs(bets.reduce((t, b) => t * b.chance, 1) - chance) < 1e-12);
   }
-  const [single, double, five, risky, goals] = sets;
+  const [single, double, five, risky, goals, safe] = sets;
+  assert.ok(safe.bets.every((b) => ["1X", "X2"].includes(b.pick)));
+  assert.ok(safe.chance > 0.9 * 0.85 * 0.75 - 1e-12, "shorter odds than in the other sets are allowed");
   assert.ok(goals.bets.every((b) => /^[123]\+$/.test(b.pick) && 1 / b.chance >= MIN_ODDS));
   assert.equal(single.bets[0], five.bets[0]);
   assert.equal(double.bets[1], five.bets[1]);
@@ -32,7 +34,7 @@ test("makes the five sets with one bet per game", () => {
 
 test("a set without enough games stays empty", () => {
   const { sets } = betSets(round().slice(0, 2), 1);
-  assert.deepEqual(sets.map((s) => s.bets.length), [1, 2, 0, 2, 0]);
+  assert.deepEqual(sets.map((s) => s.bets.length), [1, 2, 0, 2, 0, 0]);
   assert.equal(sets[2].chance, null);
   assert.ok(betSets([], 1).sets.every((s) => !s.bets.length));
 });
@@ -62,12 +64,13 @@ test("a round is each team's next game within a week", () => {
   assert.deepEqual(roundGames([later, other, sameTeamAgain, first]), [first, other]);
 });
 
-test("makes the eight combined sets", () => {
+test("makes the ten combined sets", () => {
   const fixtures = [...round(), ...round({ matchday: 9 })];
   const top = [fixtures[0].match.homeTeam.id, fixtures[1].match.homeTeam.id, 999999];
   const { sets } = combinedSets(fixtures, top);
   assert.deepEqual(sets.map((s) => [s.key, s.bets.length]), [["single", 1], ["double", 2], ["five", 5], ["risky", 2],
-    ["three", 3], ["ten", 10], ["risky10", 10], ["topGoals", 2]]);
+    ["three", 3], ["ten", 10], ["risky10", 10], ["topGoals", 2], ["safe", 3], ["safe10", 10]]);
+  assert.equal(new Set(sets[9].bets.map((b) => b.match.id)).size, 10);
   assert.deepEqual(new Set(sets[7].bets.map((b) => b.team.id)), new Set(top.slice(0, 2)));
 });
 
