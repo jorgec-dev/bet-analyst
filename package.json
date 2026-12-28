@@ -1,10 +1,12 @@
 {
   "name": "bet-analyst",
   "private": true,
-  "engines": { "node": ">=20.12" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
-    "start": "node server.js",
-    "test": "node --test",
-    "backtest": "node scripts/backtest.js"
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test",
+    "backtest": "node --disable-warning=ExperimentalWarning scripts/backtest.js"
   }
 }
