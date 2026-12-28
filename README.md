@@ -13,13 +13,23 @@ To see the page with invented data and no key, open http://localhost:3000/?demo
 
 Run the tests with `npm test`.
 
+Run `npm run backtest` to replay finished Primeira Liga games through the model and score its
+odds. It needs the API key and uses four requests.
+
 ## Leagues
-Primeira Liga (Portugal), La Liga (Spain), Premier League (England), Serie A (Italy),
-Champions League and Europa League. The page shows them all together or one at a time.
-To change them, edit `COMPETITIONS` in `server.js` and the league list in `index.html`.
+Only Primeira Liga (Portugal) is loaded for now. To add leagues, edit `ENABLED` near the top
+of `server.js` and restart the server. La Liga, Premier League, Serie A, Champions League and
+Europa League are ready to use. With more than one league, the page shows a league menu.
 
 The Europa League is not in football-data.org's free plan, so it needs a paid key.
 If yours allows more than 10 requests a minute, raise `FOOTBALL_DATA_REQUESTS_PER_MINUTE` in `.env`.
+
+## The model
+Goals follow a Poisson distribution based on each team's last 15 games. Three corrections were
+kept because they scored better on past Primeira Liga seasons they were not tuned on: ratings are
+pulled toward average, total goals even more so, and draws get a little extra weight. The settings
+are the constants at the top of `js/model.js`. Opponent strength, extra weight for recent games
+and separate home and away ratings were tried and did not help.
 
 ## How it fits together
 - `server.js` serves the page and calls football-data.org. The key stays here and is never sent to the browser.

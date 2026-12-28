@@ -1,0 +1,141 @@
+/*
+ * Checks the model against finished games: npm run backtest
+ *
+ * Replays each game with only the results known before its kick-off, using the
+ * same js/model.js as the page, and scores the odds against what happened.
+ * Results are read from football-data.org (one request per season).
+ */
+const path = require("node:path");
+
+global.window = global; // the model is written for the browser
+require("../js/model.js");
+const { analyse } = global.BetAnalyst.model;
+
+const LEAGUE = "PPL";
+const SEASONS = [2023, 2024, 2025, 2026]; // the first is only used as history
+const MATCH_LENGTH = 2.5 * 60 * 60 * 1000; // a game is known this long after kick-off
+const OUTCOMES = ["home", "draw", "away"];
+
+async function loadSeason(year) {
+  const response = await fetch(`https://api.football-data.org/v4/competitions/${LEAGUE}/matches?season=${year}`, {
+    headers: { "X-Auth-Token": (process.env.FOOTBALL_DATA_API_KEY || "").trim() },
+  });
+  const body = await response.json();
+  if (!response.ok) throw new Error(`Season ${year}: ${body.message || response.status}`);
+  return body.matches
+    .filter((m) => m.status === "FINISHED" && m.score.fullTime.home !== null)
+    .map((m) => ({
+      id: m.id, utcDate: m.utcDate, status: m.status, competitionCode: LEAGUE,
+      homeTeam: { id: m.homeTeam.id, name: m.homeTeam.shortName }, awayTeam: { id: m.awayTeam.id, name: m.awayTeam.shortName },
+      score: { fullTime: m.score.fullTime },
+    }));
+}
+
+// What the page would have shown just before this game, or null for no odds.
+function predictBefore(game, season, previousSeason) {
+  const known = (m) => Date.parse(m.utcDate) + MATCH_LENGTH < Date.parse(game.utcDate);
+  const matches = season.filter(known);
+  const played = (id) => matches.filter((m) => m.homeTeam.id === id || m.awayTeam.id === id).length;
+  const teams = new Set(season.flatMap((m) => [m.homeTeam.id, m.awayTeam.id]));
+  // Like server.js: last season is added while any team has fewer than 15 games.
+  const history = [...teams].some((id) => played(id) < 15)
+    ? previousSeason.filter((m) => teams.has(m.homeTeam.id) || teams.has(m.awayTeam.id))
+    : [];
+  // The result is removed, so the model cannot see it.
+  const upcoming = { ...game, status: "TIMED", utcDate: "2999-01-01T00:00:00Z", score: { fullTime: { home: null, away: null } } };
+  const [fixture] = analyse({ competition: { code: LEAGUE, type: "LEAGUE" }, matches: [...matches, upcoming], history }).fixtures;
+  if (!fixture.prediction) return null;
+
+  // Benchmark: how often each result happens in the league, ignoring the teams.
+  const past = [...previousSeason, ...matches];
+  const rate = (test) => past.filter((m) => test(m.score.fullTime.home, m.score.fullTime.away)).length / past.length;
+  const market = (name) => fixture.prediction.markets.find((m) => m.name === name).chance;
+  const { home: h, away: a } = game.score.fullTime;
+  return {
+    game,
+    model: OUTCOMES.map((o) => fixture.prediction[o]),
+    average: [rate((x, y) => x > y), rate((x, y) => x === y), rate((x, y) => x < y)],
+    actual: h > a ? 0 : h === a ? 1 : 2,
+    formPick: fixture.home.points >= fixture.away.points ? 0 : 2,
+    expectedGoals: fixture.prediction.expected.home + fixture.prediction.expected.away,
+    goals: h + a,
+    over: { model: market("Over 2.5 goals"), average: rate((x, y) => x + y > 2.5), actual: h + a > 2.5 },
+    both: { model: market("Both teams score"), average: rate((x, y) => x > 0 && y > 0), actual: h > 0 && a > 0 },
+  };
+}
+
+/* ---------- scoring ---------- */
+const mean = (list, pick) => list.reduce((total, item) => total + pick(item), 0) / list.length;
+// Log loss: the surprise at the real result. Lower is better.
+const logLoss = (r, who) => -Math.log(Math.max(r[who][r.actual], 1e-9));
+// Ranked probability score: like log loss, but a draw is "closer" to a win. Lower is better.
+const rps = (r, who) => {
+  const [h, d] = r[who];
+  return ((h - (r.actual === 0)) ** 2 + (h + d - (r.actual <= 1)) ** 2) / 2;
+};
+const yesNoLoss = (x, who) => -Math.log(Math.max(x.actual ? x[who] : 1 - x[who], 1e-9));
+const pick = (chances) => chances.indexOf(Math.max(...chances));
+
+// 95% range for the mean of a per-game difference (bootstrap, fixed seed).
+function range(values) {
+  let seed = 7;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const means = Array.from({ length: 4000 }, () => {
+    let total = 0;
+    for (let i = 0; i < values.length; i++) total += values[Math.floor(random() * values.length)];
+    return total / values.length;
+  }).sort((a, b) => a - b);
+  return [means[100], means[3899]];
+}
+
+const percent = (x) => `${(x * 100).toFixed(1)}%`;
+const signedRange = ([low, high]) => `${low.toFixed(4)} to ${high.toFixed(4)}`;
+
+function report(title, rows) {
+  const hit = (guess) => percent(mean(rows, (r) => guess(r) === r.actual));
+  console.log(`\n${title}: ${rows.length} games`);
+  console.log(`  Right result picked   model ${hit((r) => pick(r.model))}, always home ${hit(() => 0)}, better form ${hit((r) => r.formPick)}`);
+  console.log(`  Log loss              model ${mean(rows, (r) => logLoss(r, "model")).toFixed(4)}, league average ${mean(rows, (r) => logLoss(r, "average")).toFixed(4)}`);
+  console.log(`    model minus average ${signedRange(range(rows.map((r) => logLoss(r, "model") - logLoss(r, "average"))))} (95% range, below 0 = model better)`);
+  console.log(`  Ranked prob. score    model ${mean(rows, (r) => rps(r, "model")).toFixed(4)}, league average ${mean(rows, (r) => rps(r, "average")).toFixed(4)}`);
+}
+
+function reportDetails(rows) {
+  console.log("\nOutcomes: how often the model expects each, and how often it happened");
+  OUTCOMES.forEach((name, i) =>
+    console.log(`  ${name.padEnd(5)} expected ${percent(mean(rows, (r) => r.model[i]))}, happened ${percent(mean(rows, (r) => r.actual === i))}`));
+
+  console.log("\nWhen the model says X%, how often does it happen? (home, draw and away chances together)");
+  const chances = rows.flatMap((r) => r.model.map((p, i) => ({ p, hit: r.actual === i })));
+  for (const [low, high] of [[0, .1], [.1, .2], [.2, .3], [.3, .4], [.4, .5], [.5, .6], [.6, .7], [.7, .8], [.8, 1.01]]) {
+    const group = chances.filter((c) => c.p >= low && c.p < high);
+    if (group.length) {
+      console.log(`  ${`${Math.round(low * 100)}-${Math.min(100, Math.round(high * 100))}%`.padEnd(8)} said ${percent(mean(group, (c) => c.p))}, happened ${percent(mean(group, (c) => c.hit))} (${group.length} chances)`);
+    }
+  }
+
+  console.log("\nGoals");
+  console.log(`  Per game: expected ${mean(rows, (r) => r.expectedGoals).toFixed(2)}, scored ${mean(rows, (r) => r.goals).toFixed(2)}`);
+  for (const [key, name] of [["over", "Over 2.5"], ["both", "Both score"]]) {
+    const loss = (who) => mean(rows, (r) => yesNoLoss(r[key], who)).toFixed(4);
+    const diff = range(rows.map((r) => yesNoLoss(r[key], "model") - yesNoLoss(r[key], "average")));
+    console.log(`  ${name.padEnd(10)} expected ${percent(mean(rows, (r) => r[key].model))}, happened ${percent(mean(rows, (r) => r[key].actual))}; log loss model ${loss("model")}, league average ${loss("average")}; difference ${signedRange(diff)}`);
+  }
+}
+
+async function main() {
+  const envFile = path.join(__dirname, "..", ".env");
+  if (require("node:fs").existsSync(envFile)) process.loadEnvFile(envFile);
+  const seasons = await Promise.all(SEASONS.map(loadSeason));
+  const all = [];
+  for (let s = 1; s < seasons.length; s++) {
+    const rows = seasons[s].map((game) => predictBefore(game, seasons[s], seasons[s - 1])).filter(Boolean);
+    report(`${SEASONS[s]}-${String(SEASONS[s] + 1).slice(2)} (${seasons[s].length - rows.length} more had no odds)`, rows);
+    all.push(...rows);
+  }
+  report("All seasons", all);
+  reportDetails(all);
+}
+
+if (require.main === module) main().catch((error) => { console.error(error.message); process.exit(1); });
+module.exports = { predictBefore };

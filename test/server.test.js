@@ -21,7 +21,7 @@ async function run(t, routes, { apiKey = KEY, ...options } = {}) {
     const [, status, body] = routes.find(([part]) => url.includes(part)) ?? [null, 404, {}];
     return new Response(JSON.stringify(body), { status, headers: { "X-RequestCounter-Reset": "23" } });
   };
-  const server = createServer({ apiKey, fetch, ...options });
+  const server = createServer({ apiKey, fetch, enabled: ["PPL", "PD", "PL", "SA", "CL", "EL"], ...options });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -88,13 +88,12 @@ test("errors are explained", async (t) => {
   assert.equal((await missing.get("/api/matches?league=../teams")).status, 400);
 });
 
-test("the page and the server offer the same leagues", async (t) => {
-  const app = await run(t, [["/competitions/", 200, { matches: many(15, 1, 2) }]], { perMinute: 100 });
-  const page = (await app.get("/")).text;
-  const offered = [...page.match(/<select id="league">(.*?)<\/select>/s)[1].matchAll(/value="(\w+)"/g)].map((m) => m[1]);
-  assert.deepEqual(offered, ["all", "PPL", "PD", "PL", "SA", "CL", "EL"]);
-  for (const code of offered.slice(1)) assert.equal((await app.get(`/api/matches?league=${code}`)).status, 200, code);
-  assert.equal((await app.get("/api/matches?league=BL1")).status, 400);
+test("only the enabled leagues are offered and loaded", async (t) => {
+  const app = await run(t, [["/competitions/", 200, { matches: many(15, 1, 2) }]], { enabled: ["PPL"] });
+  assert.deepEqual(JSON.parse((await app.get("/api/leagues")).text), [{ code: "PPL", name: "Primeira Liga", country: "Portugal" }]);
+  assert.equal((await app.get("/api/matches?league=PPL")).status, 200);
+  assert.equal((await app.get("/api/matches?league=PL")).status, 400);
+  assert.equal(app.calls.length, 1);
 });
 
 test("cup teams get their league games, then their own results", async (t) => {

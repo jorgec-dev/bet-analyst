@@ -1,7 +1,8 @@
 /*
- * Prediction model: independent Poisson goals.
+ * Prediction model: Poisson goals.
  * Each team's attack and defence are rated on its last 15 finished matches,
- * relative to the league average. No DOM access in this file.
+ * relative to the league average, then corrected in three ways that scored
+ * better on past Primeira Liga seasons (npm run backtest). No DOM access here.
  */
 window.BetAnalyst = window.BetAnalyst || {};
 
@@ -9,6 +10,16 @@ BetAnalyst.model = (() => {
   const SAMPLE_SIZE = 15;
   const MAX_GOALS = 10; // score grid is 0..10 goals per side
   const MIN_LEAGUE_GAMES = 30; // fewer than this is too few for a goal average
+  // 15 games is a small sample, so each rating counts as if the team had also
+  // played this many average games. Stops hot or cold runs looking permanent.
+  const AVERAGE_GAMES = 4;
+  // How far total goals may move from the league average (0 = not at all, 1 = fully).
+  // Which team is stronger is easier to predict than how open the game will be.
+  const TOTAL_GOALS_WEIGHT = 0.5;
+  // Extra weight on 0-0 and 1-1, taken from 1-0 and 0-1 (Dixon-Coles correction).
+  // Real games end level more often than independent goals suggest.
+  const DRAW_CORRECTION = 0.15;
+  const MIN_EXPECTED_GOALS = 0.15;
   const POINTS = { W: 3, D: 1, L: 0 };
 
   const sum = (list, pick) => list.reduce((total, item) => total + pick(item), 0);
@@ -53,6 +64,8 @@ BetAnalyst.model = (() => {
     const average = league.sampleAverage || 1;
     const scored = sum(games, (g) => g.scored) / n;
     const conceded = sum(games, (g) => g.conceded) / n;
+    const rating = (perGame) =>
+      (perGame * games.length + average * AVERAGE_GAMES) / (average * (games.length + AVERAGE_GAMES));
     return {
       team, games, scored, conceded,
       points: sum(games, (g) => g.points),
@@ -62,8 +75,8 @@ BetAnalyst.model = (() => {
       cleanSheets: count((g) => g.conceded === 0),
       bothScored: count((g) => g.scored > 0 && g.conceded > 0),
       over25: count((g) => g.scored + g.conceded > 2.5),
-      attack: scored / average,    // above 1 = scores more than average
-      defence: conceded / average, // below 1 = concedes less than average
+      attack: rating(scored),    // above 1 = scores more than average
+      defence: rating(conceded), // below 1 = concedes less than average
     };
   }
 
@@ -73,16 +86,36 @@ BetAnalyst.model = (() => {
     return p;
   }
 
-  function predict(home, away, league, neutralVenue) {
-    const expected = {
-      home: (neutralVenue ? league.perTeam : league.home) * home.attack * away.defence,
-      away: (neutralVenue ? league.perTeam : league.away) * away.attack * home.defence,
+  // Dixon-Coles weight for the four lowest scores; every other score keeps 1.
+  function lowScoreWeight(h, a, expected) {
+    if (h === 0 && a === 0) return 1 + expected.home * expected.away * DRAW_CORRECTION;
+    if (h === 1 && a === 1) return 1 + DRAW_CORRECTION;
+    if (h === 0 && a === 1) return Math.max(0, 1 - expected.home * DRAW_CORRECTION);
+    if (h === 1 && a === 0) return Math.max(0, 1 - expected.away * DRAW_CORRECTION);
+    return 1;
+  }
+
+  function expectedGoals(home, away, league, neutralVenue) {
+    const rawHome = (neutralVenue ? league.perTeam : league.home) * home.attack * away.defence;
+    const rawAway = (neutralVenue ? league.perTeam : league.away) * away.attack * home.defence;
+    // Keep the gap between the teams, but pull the total toward the league's.
+    const leagueTotal = league.home + league.away;
+    const total = leagueTotal + TOTAL_GOALS_WEIGHT * (rawHome + rawAway - leagueTotal);
+    const gap = rawHome - rawAway;
+    return {
+      home: Math.max(MIN_EXPECTED_GOALS, (total + gap) / 2),
+      away: Math.max(MIN_EXPECTED_GOALS, (total - gap) / 2),
     };
+  }
+
+  function predict(home, away, league, neutralVenue) {
+    const expected = expectedGoals(home, away, league, neutralVenue);
     const homeGoals = poisson(expected.home);
     const awayGoals = poisson(expected.away);
-    const total = sum(homeGoals, Number) * sum(awayGoals, Number);
+    const weights = homeGoals.map((h, i) => awayGoals.map((a, j) => h * a * lowScoreWeight(i, j, expected)));
+    const total = sum(weights, (row) => sum(row, Number));
     // grid[h][a] = probability of the score h-a, normalised to sum to 1
-    const grid = homeGoals.map((h) => awayGoals.map((a) => (h * a) / total));
+    const grid = weights.map((row) => row.map((p) => p / total));
 
     const chance = (test) =>
       sum(grid.map((row, h) => sum(row.map((p, a) => (test(h, a) ? p : 0)), Number)), Number);

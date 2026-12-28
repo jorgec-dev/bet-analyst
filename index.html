@@ -10,6 +10,7 @@
 <body>
   <header class="topbar">
     <h1>Bet Analyst</h1>
+    <p id="league-name"></p>
     <p id="updated"></p>
     <span id="demo-flag" class="demo-flag" hidden>Dummy data</span>
     <button id="theme-toggle" type="button">Dark theme</button>
@@ -17,16 +18,8 @@
 
   <main>
     <form class="filters" aria-label="Choose games">
-      <label id="league-label">League
-        <select id="league">
-          <option value="all">All leagues</option>
-          <option value="PPL">Primeira Liga, Portugal</option>
-          <option value="PD">La Liga, Spain</option>
-          <option value="PL">Premier League, England</option>
-          <option value="SA">Serie A, Italy</option>
-          <option value="CL">Champions League</option>
-          <option value="EL">Europa League</option>
-        </select>
+      <label id="league-label" hidden>League
+        <select id="league"></select>
       </label>
       <label>Games <select id="filter-matchday"></select></label>
       <label>Team <select id="filter-team"></select></label>

@@ -11,7 +11,7 @@
 
   const state = {
     leagues: new Map(), // code -> { analysis, updatedAt, pending, notice } or { error }
-    league: data.isDemo ? "all" : "PPL", // shown first
+    league: "all", // or a league code
     matchday: "next", team: "all", selectedId: null,
   };
   const NEXT_GAMES_WINDOW = 6 * 24 * 60 * 60 * 1000; // from the first upcoming kick-off
@@ -20,8 +20,13 @@
   const percent = (p) => `${Math.round(p * 100)}%`;
   const odds = (p) => (p < 0.001 ? "999+" : model.fairOdds(p).toFixed(2));
   const formatDate = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-  const formatDay = (iso) => new Date(iso).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+  const formatDay = (iso, timeZone) => new Date(iso).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone });
   const formatTime = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+  // SCHEDULED games have a date but no time yet; the feed fills in midnight UTC.
+  const timeKnown = (match) => match.status !== "SCHEDULED";
+  const kickoffTime = (match) => (timeKnown(match) ? formatTime(match.utcDate) : "Time to be confirmed");
+  const kickoffDay = (match) => formatDay(match.utcDate, timeKnown(match) ? undefined : "UTC");
 
   function table(headers, rows, attrs = {}) {
     return el("table", attrs,
@@ -54,8 +59,8 @@
   }
 
   function fixtureButton({ competition, match, prediction }) {
-    const time = state.league === "all" && !data.isDemo
-      ? `${formatTime(match.utcDate)}, ${competition.name}` : formatTime(match.utcDate);
+    const time = state.league === "all"
+      ? `${kickoffTime(match)}, ${competition.name}` : kickoffTime(match);
     const outcomes = prediction ? [prediction.home, prediction.draw, prediction.away] : [];
     const best = Math.max(...outcomes);
     const button = el("button", {
@@ -85,7 +90,7 @@
     const nodes = [];
     let currentDay = null;
     for (const fixture of fixtures) {
-      const day = formatDay(fixture.match.utcDate);
+      const day = kickoffDay(fixture.match);
       if (day !== currentDay) {
         currentDay = day;
         nodes.push(el("div", { class: "day" }, el("div", {}, day), el("span", {}, "1"), el("span", {}, "X"), el("span", {}, "2")));
@@ -192,7 +197,7 @@
     const { competition, match, home, away } = fixture;
     const heading = [
       el("h2", { id: "match-title" }, `${home.team.name} v ${away.team.name}`),
-      el("p", { class: "note" }, `${competition.name}. ${formatDay(match.utcDate)}, ${formatTime(match.utcDate)}.${match.matchday ? ` Matchday ${match.matchday}.` : ""}`),
+      el("p", { class: "note" }, `${competition.name}. ${kickoffDay(match)}, ${timeKnown(match) ? kickoffTime(match) : "time to be confirmed"}.${match.matchday ? ` Matchday ${match.matchday}.` : ""}`),
     ];
     if (competition.type === "CUP") {
       heading.push(el("p", { class: "note" },
@@ -273,7 +278,7 @@
 
   // The game and team choices depend on the league. Keeps choices that still exist.
   function fillFilters() {
-    const matchdays = state.league === "all" && !data.isDemo
+    const matchdays = state.league === "all"
       ? [] // matchday numbers mean different weeks in different leagues
       : [...new Set(leagueFixtures().map((f) => f.match.matchday))].filter(Boolean).sort((a, b) => a - b);
     const teams = new Map(chosenAnalyses().flatMap((a) => a.profiles.map((p) => [p.team.id, p.team.name])));
@@ -297,7 +302,6 @@
       renderAll();
     });
     document.querySelector(".filters").addEventListener("submit", (e) => e.preventDefault());
-    $("league-label").hidden = data.isDemo;
     $("demo-flag").hidden = !data.isDemo;
   }
 
@@ -316,20 +320,22 @@
     });
   }
 
+  // Charts are drawn to fit, so redraw them whenever the match panel changes width.
   function setupResize() {
-    let timer;
-    let width = innerWidth;
-    addEventListener("resize", () => {
-      if (innerWidth === width) return; // mobile browsers fire this on scroll
-      width = innerWidth;
-      clearTimeout(timer);
-      timer = setTimeout(() => { if (!$("results").hidden) renderMatch(); }, 120);
-    });
+    let frame = 0;
+    let width = 0;
+    new ResizeObserver(([entry]) => {
+      const newWidth = Math.round(entry.contentRect.width);
+      if (!newWidth || newWidth === width) return; // hidden, or only the height changed
+      width = newWidth;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => { if (!$("results").hidden) renderMatch(); });
+    }).observe($("match"));
   }
 
   function renderStatus() {
     const leagues = chosenLeagues();
-    const showName = state.league === "all" && !data.isDemo;
+    const showName = state.league === "all";
     const messages = new Map(); // message -> names of the leagues it applies to
     for (const { name, error, notice } of leagues) {
       const message = error || notice;
@@ -378,14 +384,28 @@
     if (state.league === "all" || state.league === code) renderAll();
   }
 
-  function start() {
-    const leagues = data.isDemo
-      ? [["DEMO", "Demo League"]]
-      : [...$("league").options].filter((o) => o.value !== "all").map((o) => [o.value, o.textContent.split(",")[0]]);
-    for (const [code, name] of leagues) state.leagues.set(code, { name, loading: true });
-    $("league").value = state.league; // browsers may restore an old choice on reload
+  async function start() {
+    let leagues;
+    try {
+      leagues = await data.getLeagues();
+    } catch (error) {
+      console.error(error);
+      state.leagues.set("", { name: "", error: error.message });
+      renderAll();
+      return;
+    }
+    // With a single league there is nothing to choose, so only its name is shown.
+    const single = leagues.length === 1;
+    const label = ({ name, country }) => (country ? `${name}, ${country}` : name);
+    $("league").replaceChildren(option("all", "All leagues"), ...leagues.map((l) => option(l.code, label(l))));
+    $("league-label").hidden = single;
+    $("league-name").textContent = single ? label(leagues[0]) : "";
+    state.league = leagues[0].code;
+    $("league").value = state.league;
+
+    for (const { code, name } of leagues) state.leagues.set(code, { name, loading: true });
     renderAll();
-    for (const [code, name] of leagues) loadLeague(code, name);
+    for (const { code, name } of leagues) loadLeague(code, name);
   }
 
   setupTheme();

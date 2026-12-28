@@ -7,12 +7,15 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const API = "https://api.football-data.org/v4";
-// Keep in step with the league list in index.html.
+// The leagues the page loads. The first one is shown when it opens.
+// Add codes from COMPETITIONS to bring others back, for example ["PPL", "PD", "PL", "SA", "CL"].
+const ENABLED = ["PPL"];
+
 const COMPETITIONS = {
-  PPL: { name: "Primeira Liga", type: "LEAGUE" },
-  PD: { name: "La Liga", type: "LEAGUE" },
-  PL: { name: "Premier League", type: "LEAGUE" },
-  SA: { name: "Serie A", type: "LEAGUE" },
+  PPL: { name: "Primeira Liga", country: "Portugal", type: "LEAGUE" },
+  PD: { name: "La Liga", country: "Spain", type: "LEAGUE" },
+  PL: { name: "Premier League", country: "England", type: "LEAGUE" },
+  SA: { name: "Serie A", country: "Italy", type: "LEAGUE" },
   CL: { name: "Champions League", type: "CUP" },
   EL: { name: "Europa League", type: "CUP" }, // not in football-data.org's free plan
 };
@@ -133,7 +136,7 @@ function createClient({ apiKey, fetch, perMinute }) {
 /* ---------- matches for one competition ---------- */
 const slimTeam = (t) => {
   const name = t.shortName || t.name;
-  return { id: t.id, name, tla: t.tla || name.slice(0, 3).toUpperCase() };
+  return { id: t.id, name, tla: t.tla?.trim() || name.slice(0, 3).toUpperCase() };
 };
 
 function slimMatch(m) {
@@ -247,7 +250,7 @@ const TYPES = { ".html": "text/html", ".css": "text/css", ".js": "text/javascrip
 // Only these files are ever served, so .env and server.js stay private.
 const PUBLIC = /^\/(index\.html|css\/[\w-]+\.css|js\/[\w-]+\.js)$/;
 
-function createServer({ apiKey = "", fetch = globalThis.fetch, perMinute = 10, grace = 4000 } = {}) {
+function createServer({ apiKey = "", fetch = globalThis.fetch, perMinute = 10, grace = 4000, enabled = ENABLED } = {}) {
   const key = apiKey.trim();
   const loadCompetition = createLoader({ get: createClient({ apiKey: key, fetch, perMinute }), grace });
 
@@ -263,7 +266,7 @@ function createServer({ apiKey = "", fetch = globalThis.fetch, perMinute = 10, g
 
   async function handleMatches(res, code) {
     try {
-      if (!Object.hasOwn(COMPETITIONS, code ?? "")) throw new ApiError(400, "Unknown league.");
+      if (!enabled.includes(code)) throw new ApiError(400, "Unknown league.");
       if (!key) throw new ApiError(503, "No API key yet. Copy .env.example to .env, paste your football-data.org key into it and restart the server.");
       if (!/^[\w-]+$/.test(key)) throw new ApiError(503, "The API key in .env has unexpected characters. Paste it again and restart the server.");
       sendJson(res, 200, await loadCompetition(code));
@@ -277,6 +280,9 @@ function createServer({ apiKey = "", fetch = globalThis.fetch, perMinute = 10, g
     if (req.method !== "GET") return send(res, 405, "text/plain", "Method not allowed");
     const [pathname, query = ""] = req.url.split("?");
     if (pathname === "/api/matches") return handleMatches(res, new URLSearchParams(query).get("league"));
+    if (pathname === "/api/leagues") {
+      return sendJson(res, 200, enabled.map((code) => ({ code, name: COMPETITIONS[code].name, country: COMPETITIONS[code].country })));
+    }
     const file = pathname === "/" ? "/index.html" : pathname;
     if (!PUBLIC.test(file)) return send(res, 404, "text/plain", "Not found");
     fs.readFile(path.join(__dirname, file), (error, body) =>

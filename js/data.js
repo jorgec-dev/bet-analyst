@@ -7,16 +7,14 @@ window.BetAnalyst = window.BetAnalyst || {};
 BetAnalyst.data = (() => {
   const isDemo = new URLSearchParams(location.search).has("demo");
 
-  // Resolves to { competition, updatedAt, pending, notice, matches, history }.
   // Rejects with an Error whose message can be shown to the user.
-  async function getMatches(league) {
-    if (isDemo) return BetAnalyst.dummyData.getMatches();
+  async function request(url) {
     if (location.protocol === "file:") {
       throw new Error("Real matches need the local server. Run “npm start” in the project folder, then open http://localhost:3000.");
     }
     let response;
     try {
-      response = await fetch(`/api/matches?league=${encodeURIComponent(league)}`);
+      response = await fetch(url);
     } catch {
       throw new Error("The local server is not running. Run “npm start” in the project folder, then reload.");
     }
@@ -25,5 +23,17 @@ BetAnalyst.data = (() => {
     return body;
   }
 
-  return { isDemo, getMatches };
+  // Resolves to { competition, updatedAt, pending, notice, matches, history }.
+  async function getMatches(league) {
+    if (isDemo) return BetAnalyst.dummyData.getMatches();
+    return request(`/api/matches?league=${encodeURIComponent(league)}`);
+  }
+
+  // Resolves to [{ code, name, country }], the leagues switched on in server.js.
+  async function getLeagues() {
+    if (isDemo) return [{ code: "DEMO", name: "Demo League" }];
+    return request("/api/leagues");
+  }
+
+  return { isDemo, getLeagues, getMatches };
 })();
