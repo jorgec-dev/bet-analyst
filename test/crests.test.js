@@ -35,6 +35,14 @@ test("unknown teams are never downloaded", async (t) => {
   assert.equal(app.calls.length, 0);
 });
 
+test("league icons use the current logo and are kept under the league's code", async (t) => {
+  const app = setup(t);
+  assert.deepEqual(await app.get("PD"), PNG);
+  assert.equal(await app.get("XX"), null);
+  assert.deepEqual(app.calls, ["https://crests.football-data.org/laliga.png"]);
+  assert.deepEqual(fs.readdirSync(app.folder), ["PD.png"]);
+});
+
 test("a failed or wrong download is not saved, and is tried again later", async (t) => {
   t.mock.method(console, "warn", () => {});
   const app = setup(t, () => new Response("<html>not an image</html>"));
@@ -57,7 +65,7 @@ test("an old icon is still used when it cannot be renewed", async (t) => {
   assert.equal(app.calls.length, 2);
 });
 
-test("the server sends icons by team number only", async (t) => {
+test("the server sends icons by team number or league code only", async (t) => {
   const app = setup(t);
   const server = createServer({ matches: {}, crests: app.get });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
@@ -66,5 +74,6 @@ test("the server sends icons by team number only", async (t) => {
   const icon = await get("/crests/503.png");
   assert.equal(icon.headers.get("content-type"), "image/png");
   assert.deepEqual(Buffer.from(await icon.arrayBuffer()), PNG);
-  for (const p of ["/crests/999.png", "/crests/..%2f503.png", "/crests/503.svg", "/crests/"]) assert.equal((await get(p)).status, 404);
+  assert.equal((await get("/crests/PPL.png")).status, 200);
+  for (const p of ["/crests/999.png", "/crests/XX.png", "/crests/laliga.png", "/crests/..%2f503.png", "/crests/503.svg", "/crests/"]) assert.equal((await get(p)).status, 404);
 });

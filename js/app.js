@@ -19,7 +19,7 @@
     league: "all", // or a league code
     matchday: "next", team: "all", selectedId: null,
   };
-  const NEXT_GAMES_WINDOW = 6 * 24 * 60 * 60 * 1000; // from the first upcoming kick-off
+  const NEXT_GAMES_WINDOW = 6 * 24 * 60 * 60 * 1000; // from a competition's first upcoming kick-off
   const REFRESH_DELAY = 15 * 1000; // while the server is still collecting results
   const RETRY_DELAY = 30 * 1000; // after a league could not be loaded at all
 
@@ -52,6 +52,18 @@
     return box;
   }
   const teamName = (team, text = team.name) => el("span", { class: "team-name" }, crest(team), el("span", {}, text));
+
+  // A league's name with its icon. Without an icon only the name is shown.
+  function leagueName(code, name) {
+    if (data.isDemo || missingCrests.has(code)) return el("span", { class: "league-name" }, name);
+    const image = el("img", { alt: "", src: `/crests/${code}.png` });
+    const box = el("span", { class: "league-icon", "aria-hidden": "true" }, image);
+    image.addEventListener("error", () => {
+      missingCrests.add(code);
+      box.remove();
+    });
+    return el("span", { class: "league-name" }, box, el("span", {}, name));
+  }
 
   function table(headers, rows, attrs = {}) {
     return el("table", attrs,
@@ -106,7 +118,7 @@
   // Shown above every tab.
   function renderLive() {
     const leagues = chosenLeagues().filter((l) => l.matches);
-    const games = leagues.flatMap((l) => live.liveGames(l.matches).map((g) => ({ ...g, league: l.name })));
+    const games = leagues.flatMap((l) => live.liveGames(l.matches).map((g) => ({ ...g, league: l.analysis.competition })));
     $("live").hidden = !leagues.length;
     if (!games.length) {
       const next = live.nextGame(leagues.flatMap((l) => l.matches));
@@ -122,7 +134,9 @@
           teamName(match.homeTeam),
           el("span", { class: "score" }, `${goals(match.score.fullTime.home)} - ${goals(match.score.fullTime.away)}`),
           teamName(match.awayTeam)),
-        el("div", { class: "state" }, `${leagues.length > 1 ? `${league}. ` : ""}${label}, kicked off at ${formatTime(match.utcDate)}`)))),
+        el("div", { class: "state" },
+          ...(leagues.length > 1 ? [leagueName(league.code, league.name)] : []),
+          el("span", {}, `${label}, kicked off at ${formatTime(match.utcDate)}`))))),
       el("p", { class: "note" }, "Updates every minute. Scores can run behind the real game."));
   }
 
@@ -242,13 +256,16 @@
 
   /* ---------- the four sets ---------- */
 
-  // One group of sets per country league. The team filter does not change them.
+  // One group of sets per competition. The team filter does not change them.
   function renderBets() {
-    const analyses = chosenAnalyses().filter((a) => a.competition.type !== "CUP");
+    // Cup knockout rounds have too few games for the sets, so only the league phase is used.
+    const analyses = chosenAnalyses()
+      .map((a) => ({ ...a, fixtures: a.competition.type === "CUP" ? a.fixtures.filter((f) => f.match.stage === "LEAGUE_STAGE") : a.fixtures }))
+      .filter((a) => a.competition.type !== "CUP" || a.fixtures.length);
     const groups = []; // what the calculator can choose from
     if (!analyses.length) {
       fillCalculator(groups);
-      $("bet-list").replaceChildren(el("p", { class: "empty" }, "Suggested bets are only available for country leagues."));
+      $("bet-list").replaceChildren(el("p", { class: "empty" }, "Suggested bets cover country leagues and the league phase of the Champions League. There are no league phase games left."));
       return;
     }
     $("bet-list").replaceChildren(...analyses.flatMap(({ competition, fixtures }) => {
@@ -263,8 +280,9 @@
       const skippedNote = skipped.length
         ? ` Matchday ${skipped.join(" and ")} ${skipped.length > 1 ? "have" : "has"} too few games left for all four sets.` : "";
       return [
-        el("h3", { class: "bet-matchday" }, `${competition.name}, matchday ${matchday}`),
+        el("h3", { class: "bet-matchday" }, leagueName(competition.code, `${competition.name}, matchday ${matchday}`)),
         el("p", { class: "note" }, `Chosen from ${games} ${games === 1 ? "game" : "games"} still to be played.${skippedNote} Select a bet to see its game.`),
+        ...(competition.type === "CUP" ? [el("p", { class: "caution" }, `Be careful with these. The odds are not proven for the ${competition.name}: too few past games could be checked, and they ignore that some leagues are stronger than others.`)] : []),
         el("div", { class: "bet-sets" }, ...sets.map((set) => betSet(set, sets, `${competition.code}/${set.key}`))),
       ];
     }));
@@ -280,18 +298,21 @@
 
   function visibleFixtures() {
     const fixtures = leagueFixtures();
-    const windowEnd = fixtures.length ? Date.parse(fixtures[0].match.utcDate) + NEXT_GAMES_WINDOW : 0;
-    const inPeriod = (match) =>
+    // Counted for each competition, so one that plays later is not left out of "All leagues".
+    const windowEnds = new Map();
+    for (const { competition: { code }, match } of fixtures) {
+      if (!windowEnds.has(code)) windowEnds.set(code, Date.parse(match.utcDate) + NEXT_GAMES_WINDOW);
+    }
+    const inPeriod = ({ competition, match }) =>
       state.matchday === "all" ||
-      (state.matchday === "next" ? Date.parse(match.utcDate) < windowEnd : match.matchday === Number(state.matchday));
-    return fixtures.filter(({ match }) =>
-      inPeriod(match) &&
+      (state.matchday === "next" ? Date.parse(match.utcDate) < windowEnds.get(competition.code) : match.matchday === Number(state.matchday));
+    return fixtures.filter((fixture) => inPeriod(fixture)).filter(({ match }) =>
       (state.team === "all" || [match.homeTeam.id, match.awayTeam.id].includes(Number(state.team))));
   }
 
   function fixtureButton({ competition, match, prediction }) {
-    const time = state.league === "all"
-      ? `${kickoffTime(match)}, ${competition.name}` : kickoffTime(match);
+    const showLeague = state.league === "all";
+    const time = showLeague ? `${kickoffTime(match)}, ${competition.name}` : kickoffTime(match);
     const outcomes = prediction ? [prediction.home, prediction.draw, prediction.away] : [];
     const best = Math.max(...outcomes);
     const button = el("button", {
@@ -303,7 +324,7 @@
       el("span", { class: "teams" },
         teamName(match.homeTeam),
         teamName(match.awayTeam),
-        el("span", { class: "time" }, time)),
+        el("span", { class: "time" }, kickoffTime(match), ...(showLeague ? [leagueName(competition.code, competition.name)] : []))),
       ...(prediction
         ? outcomes.map((p) => el("span", { class: p === best ? "odd best" : "odd" }, odds(p)))
         : ["–", "–", "–"].map((dash) => el("span", { class: "odd" }, dash))));
@@ -474,11 +495,14 @@
   const formStrip = (results) => el("span", { class: "form" }, ...results.map((r) => el("span", { class: r }, r)));
 
   function leagueTable({ name, analysis, matches }, showName) {
-    const rows = standings.leagueTable(matches);
+    const isCup = analysis.competition.type === "CUP";
+    const games = standings.tableGames(analysis.competition, matches);
+    const rows = standings.leagueTable(games);
     const played = rows.reduce((total, r) => total + r.played, 0) / 2;
     return el("div", { class: "league-table" },
-      ...(showName ? [el("h3", {}, name)] : []),
-      el("p", { class: "note" }, `${showName ? "" : `${analysis.competition.name}. `}${played} of ${matches.length} games played. Teams level on points are ordered by goal difference, then goals scored.`),
+      ...(showName ? [el("h3", {}, leagueName(analysis.competition.code, name))] : []),
+      el("p", { class: "note" }, `${showName ? "" : `${analysis.competition.name}. `}${played} of ${games.length} ${isCup ? "league phase " : ""}games played. Teams level on points are ordered by goal difference, then goals scored.` +
+        (isCup ? " The top 8 go straight to the round of 16, and teams 9 to 24 play for the other places." : "")),
       el("div", { class: "scroll" }, table(
         ["#", "Team", "Points", "Played", "Won", "Drawn", "Lost", "For", "Against", "Difference", "Last 5, latest on the right"],
         rows.map((r) => [
@@ -487,12 +511,11 @@
         ]))));
   }
 
-  // Cups are left out: they are played in rounds or groups, not one table.
   function renderTable() {
-    const leagues = chosenLeagues().filter((l) => l.analysis && l.analysis.competition.type !== "CUP");
+    const leagues = chosenLeagues().filter((l) => l.analysis && standings.tableGames(l.analysis.competition, l.matches).length);
     $("league-table").replaceChildren(...(leagues.length
       ? leagues.map((l) => leagueTable(l, leagues.length > 1))
-      : [el("p", { class: "empty" }, "League tables are only available for country leagues.")]));
+      : [el("p", { class: "empty" }, "There is no table for this competition.")]));
   }
 
   /* ---------- all teams ---------- */
@@ -518,12 +541,15 @@
     const open = new Set([...$("teams").querySelectorAll("details[open]")].map((d) => d.dataset.code));
     $("teams").replaceChildren(...analyses.map((a) =>
       el("details", { "data-code": a.competition.code, ...(open.has(a.competition.code) ? { open: "" } : {}) },
-        el("summary", {}, a.competition.name), teamsTable(a))));
+        el("summary", {}, leagueName(a.competition.code, a.competition.name)), teamsTable(a))));
   }
 
   function renderFiltered() {
     const fixtures = visibleFixtures();
-    if (!fixtures.some((f) => f.match.id === state.selectedId)) state.selectedId = fixtures[0]?.match.id ?? null;
+    if (!fixtures.some((f) => f.match.id === state.selectedId)) {
+      // Open on a game with odds when there is one.
+      state.selectedId = (fixtures.find((f) => f.prediction) || fixtures[0])?.match.id ?? null;
+    }
     renderFixtures(fixtures);
     renderMatch();
   }
@@ -544,7 +570,7 @@
     document.querySelectorAll("[data-view]").forEach((s) => { s.hidden = s.dataset.view !== state.view; });
     const filters = [...document.querySelectorAll(".filters [data-for]")];
     for (const f of filters) f.hidden = !f.dataset.for.split(" ").includes(state.view);
-    document.querySelector(".filters").hidden = $("league-label").hidden && filters.every((f) => f.hidden);
+    document.querySelector(".filters").hidden = $("league").hidden && filters.every((f) => f.hidden);
     document.querySelectorAll(".views a").forEach((a) => {
       if (a.hash === `#${state.view}`) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
@@ -582,11 +608,6 @@
     for (const key of ["matchday", "team"]) {
       $(`filter-${key}`).addEventListener("change", (e) => { state[key] = e.target.value; renderView(); });
     }
-    $("league").addEventListener("change", (e) => {
-      // Matchday numbers do not carry over from one league to another.
-      Object.assign(state, { league: e.target.value, matchday: state.matchday === "all" ? "all" : "next" });
-      renderAll();
-    });
     document.querySelector(".filters").addEventListener("submit", (e) => e.preventDefault());
     addEventListener("hashchange", () => {
       changeView(afterChange);
@@ -598,6 +619,33 @@
       renderView();
     }));
     $("demo-flag").hidden = !data.isDemo;
+  }
+
+  // One button per league, plus one for all of them.
+  function showChosenLeague() {
+    for (const button of $("league").children) {
+      const chosen = button.dataset.code === state.league;
+      button.setAttribute("aria-pressed", String(chosen));
+      // On a phone the row is wider than the screen: slide the chosen one to the middle.
+      if (chosen) $("league").scrollLeft = button.offsetLeft - ($("league").clientWidth - button.offsetWidth) / 2;
+    }
+  }
+
+  function fillLeagues(leagues) {
+    const button = (code, label, ...content) => {
+      const node = el("button", { type: "button", "data-code": code, "aria-label": label, title: label }, ...content);
+      node.addEventListener("click", () => {
+        if (state.league === code) return;
+        // Matchday numbers do not carry over from one league to another.
+        Object.assign(state, { league: code, matchday: state.matchday === "all" ? "all" : "next" });
+        showChosenLeague();
+        renderAll();
+      });
+      return node;
+    };
+    $("league").replaceChildren(
+      ...leagues.map((l) => button(l.code, l.country ? `${l.name}, ${l.country}` : l.name, leagueName(l.code, l.name))),
+      button("all", "All leagues", "All leagues"));
   }
 
   function setupTheme() {
@@ -681,7 +729,7 @@
       const previous = state.leagues.get(code);
       state.leagues.set(code, previous?.analysis
         ? { ...previous, pending: false, notice: error.message }
-        : { name, error: error.message });
+        : { name, error: `${error.message} This page keeps trying by itself.` });
       delay = previous?.analysis ? live.refreshDelay(previous.matches) : RETRY_DELAY;
     }
     if (!data.isDemo) setTimeout(() => loadLeague(code, name), delay);
@@ -705,15 +753,15 @@
     }
     // With a single league there is nothing to choose, so only its name is shown.
     const single = leagues.length === 1;
-    const label = ({ name, country }) => (country ? `${name}, ${country}` : name);
-    $("league").replaceChildren(option("all", "All leagues"), ...leagues.map((l) => option(l.code, label(l))));
-    $("league-label").hidden = single;
-    $("league-name").textContent = single ? label(leagues[0]) : "";
-    state.league = leagues[0].code;
-    $("league").value = state.league;
+    const { code, name, country } = leagues[0];
+    if (single) $("league-name").replaceChildren(leagueName(code, country ? `${name}, ${country}` : name));
+    else fillLeagues(leagues);
+    $("league").hidden = single;
+    state.league = code;
 
     for (const { code, name } of leagues) state.leagues.set(code, { name, loading: true });
     renderAll();
+    showChosenLeague();
     for (const { code, name } of leagues) loadLeague(code, name);
   }
 

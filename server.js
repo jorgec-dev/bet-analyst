@@ -54,8 +54,8 @@ function createServer({ matches, crests = async () => null, enabled = ENABLED })
     if (pathname === "/api/leagues") {
       return sendJson(res, 200, enabled.map((code) => ({ code, name: COMPETITIONS[code].name, country: COMPETITIONS[code].country })));
     }
-    const crest = /^\/crests\/(\d{1,9})\.png$/.exec(pathname);
-    if (crest) return handleCrest(res, Number(crest[1]));
+    const crest = /^\/crests\/(\d{1,9}|[A-Z]{2,3})\.png$/.exec(pathname);
+    if (crest) return handleCrest(res, Number(crest[1]) || crest[1]);
     const file = pathname === "/" ? "/index.html" : pathname;
     if (!PUBLIC.test(file)) return send(res, 404, "text/plain", "Not found");
     fs.readFile(path.join(__dirname, file), (error, body) =>

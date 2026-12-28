@@ -115,7 +115,7 @@ Each country league gets four sets per matchday:
 "Best" means likeliest to win, not best value. The project has no bookmaker prices, so compare them
 yourself: by the model's numbers, a bet is only worth it if the bookmaker pays more than the fair odds.
 
-The rules are in `js/bets.js`. Cups have no suggested bets.
+The rules are in `js/bets.js`. The Champions League gets the same sets during its league phase only.
 
 ## How accurate is it?
 
@@ -164,9 +164,9 @@ The server contacts football-data.org only when it needs to:
   every 10 minutes when a result is late, and otherwise once a day.
 - **If the site cannot be reached,** the page shows the stored matches and says so.
 
-**Team icons** are downloaded the first time they are needed and kept in `data/crests/`, one file per
-team. They are checked for a new version about once a season. If one is missing, the page shows the
-team's three letters. Club badges are usually trademarks, so keep them out of git.
+**Team and league icons** are downloaded the first time they are needed and kept in `data/crests/`,
+one file each. They are checked for a new version about once a season. If a team's is missing, the page
+shows its three letters. These logos are usually trademarks, so keep them out of git.
 
 Nothing in `data/` is in git. To back up the database, stop the server and copy the file. If you delete it, the
 next start downloads the current season and the three before it again.
@@ -189,9 +189,11 @@ const ENABLED = ["PPL", "PD", "PL", "SA", "CL"];
 | `CL` | Champions League | Yes |
 | `EL` | Europa League | No, needs a paid plan |
 
-The League menu shows them all or one at a time.
+The buttons at the top of the page show one league or all of them.
 
-- The Champions League odds have not been tested against past games. It has no suggested bets or table.
+- **The Champions League odds are not proven.** Only 28 of this season's first 108 games could be
+  replayed, and the odds were barely better than fixed average chances. The page warns about this beside its suggested bets.
+- The Champions League has a table and suggested bets for its league phase, not for the knockout rounds.
 - For the Champions League and Europa League, a team's last 15 games include its own league. The odds
   do not account for some leagues being stronger than others.
 - Collecting older games for European teams can take a few minutes on the free plan. The page fills
@@ -207,7 +209,7 @@ The League menu shows them all or one at a time.
 | `server.js` | Serves the page and its matches; `ENABLED` sets the leagues |
 | `lib/api.js` | Calls football-data.org within the request limit |
 | `lib/matches.js` | Decides when to refresh and collects each team's games |
-| `lib/crests.js` | Downloads and keeps the team icons |
+| `lib/crests.js` | Downloads and keeps the team and league icons |
 | `lib/store.js` | The database; all SQL is here |
 | `index.html`, `css/` | The page and its styles |
 | `js/app.js` | Navigation, filters and page rendering |
