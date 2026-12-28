@@ -12,8 +12,8 @@ const { createCrests } = require("./lib/crests.js");
 const { openStore, DATA_FOLDER, DATABASE_FILE } = require("./lib/store.js");
 
 // The leagues the page loads. The first one is shown when it opens.
-// Add codes from lib/matches.js to bring others back, for example ["PPL", "PD", "PL", "SA", "CL"].
-const ENABLED = ["PPL"];
+// "EL" (Europa League) can be added with a football-data.org plan that includes it.
+const ENABLED = ["PPL", "PD", "PL", "SA", "CL"];
 
 const TYPES = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript" };
 // Only these files are ever served, so .env and server.js stay private.
@@ -85,11 +85,17 @@ if (require.main === module) {
       }
       // Fill the database with past seasons. Costs nothing once they are stored.
       for (const code of ENABLED.filter((c) => COMPETITIONS[c].type === "LEAGUE")) {
-        try {
-          const seasons = await matches.loadSeasons(code);
-          console.log(`${COMPETITIONS[code].name}: ${seasons.length} seasons in the database.`);
-        } catch (error) {
-          console.warn(`${COMPETITIONS[code].name}: past seasons are not stored yet. ${error.message}`);
+        for (let tries = 3; tries; tries--) {
+          try {
+            const seasons = await matches.loadSeasons(code);
+            console.log(`${COMPETITIONS[code].name}: ${seasons.length} seasons in the database.`);
+            break;
+          } catch (error) {
+            // After "too many requests" the client waits by itself, so try again.
+            if (error.status === 429 && tries > 1) continue;
+            console.warn(`${COMPETITIONS[code].name}: past seasons are not stored yet. ${error.message}`);
+            break;
+          }
         }
       }
     });

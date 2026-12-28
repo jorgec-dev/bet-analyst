@@ -1,5 +1,6 @@
 /*
  * Checks the model against finished games: npm run backtest
+ * Add a league code for another league: npm run backtest -- PL
  *
  * Replays each game with only the results known before its kick-off, using the
  * same js/model.js as the page, and scores the odds against what happened.
@@ -14,10 +15,10 @@ const { analyse } = global.BetAnalyst.model;
 const { betSets, matchdayGames } = global.BetAnalyst.bets;
 
 const { createClient } = require("../lib/api.js");
-const { createMatches, isFinished } = require("../lib/matches.js");
+const { createMatches, isFinished, COMPETITIONS } = require("../lib/matches.js");
 const { openStore, DATABASE_FILE } = require("../lib/store.js");
 
-const LEAGUE = "PPL";
+const LEAGUE = (process.argv[2] || "PPL").toUpperCase();
 const MATCH_LENGTH = 2.5 * 60 * 60 * 1000; // a game is known this long after kick-off
 const OUTCOMES = ["home", "draw", "away"];
 
@@ -148,6 +149,8 @@ function reportBets(sets) {
 }
 
 async function main() {
+  if (COMPETITIONS[LEAGUE]?.type !== "LEAGUE") throw new Error("Use the code of a country league: PPL, PD, PL or SA.");
+  console.log(COMPETITIONS[LEAGUE].name);
   const envFile = path.join(__dirname, "..", ".env");
   if (require("node:fs").existsSync(envFile)) process.loadEnvFile(envFile);
   const store = openStore(DATABASE_FILE);

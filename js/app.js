@@ -21,6 +21,7 @@
   };
   const NEXT_GAMES_WINDOW = 6 * 24 * 60 * 60 * 1000; // from the first upcoming kick-off
   const REFRESH_DELAY = 15 * 1000; // while the server is still collecting results
+  const RETRY_DELAY = 30 * 1000; // after a league could not be loaded at all
 
   const percent = (p) => `${Math.round(p * 100)}%`;
   const odds = (p) => (p < 0.001 ? "999+" : model.fairOdds(p).toFixed(2));
@@ -681,9 +682,9 @@
       state.leagues.set(code, previous?.analysis
         ? { ...previous, pending: false, notice: error.message }
         : { name, error: error.message });
-      delay = previous?.analysis ? live.refreshDelay(previous.matches) : null;
+      delay = previous?.analysis ? live.refreshDelay(previous.matches) : RETRY_DELAY;
     }
-    if (delay && !data.isDemo) setTimeout(() => loadLeague(code, name), delay);
+    if (!data.isDemo) setTimeout(() => loadLeague(code, name), delay);
     if (state.league !== "all" && state.league !== code) return;
     if (unchanged) {
       // Leave the page alone, so an open menu or a scrolled table is not reset.

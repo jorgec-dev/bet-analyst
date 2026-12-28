@@ -1,7 +1,8 @@
 # Bet Analyst
 
 A local dashboard that estimates the odds of upcoming football (soccer) games from each team's
-last 15 results. It currently covers the Portuguese Primeira Liga.
+last 15 results. It covers the Primeira Liga, La Liga, the Premier League, Serie A and the Champions
+League, and opens on the Primeira Liga.
 
 Matches come from [football-data.org](https://www.football-data.org/) and are stored in a SQLite
 database on your computer.
@@ -62,6 +63,7 @@ To look around without a key, open <http://localhost:3000/?demo>. It uses invent
 | `npm start` | Starts the page at <http://localhost:3000> |
 | `npm test` | Runs the automated tests |
 | `npm run backtest` | Replays finished Primeira Liga games and scores the model's odds and suggested bets |
+| `npm run backtest -- PL` | The same for another country league: `PD`, `PL` or `SA` |
 
 ### Settings
 
@@ -117,29 +119,36 @@ The rules are in `js/bets.js`. Cups have no suggested bets.
 
 ## How accurate is it?
 
-`npm run backtest` predicts each finished game using only the results known before kick-off. On
-649 Primeira Liga games from August 2024 to December 2026:
+`npm run backtest` predicts each finished game using only the results known before kick-off. On games
+from August 2024 to December 2026:
 
-| | Result |
-|---|---|
-| Right result picked | 54.4% (always picking the home team: 41.4%) |
-| Home, draw and away chances | Clearly better than using league averages |
-| Over 2.5 goals | Slightly better than the league average, but not by a clear margin |
-| Both teams to score | No better than the league average |
+| League | Games | Right result picked | Always picking the home team |
+|---|---|---|---|
+| Primeira Liga | 650 | 54.5% | 41.5% |
+| La Liga | 805 | 51.2% | 45.6% |
+| Premier League | 803 | 47.7% | 40.3% |
+| Serie A | 792 | 51.1% | 39.8% |
 
-The suggested bets, replayed over 83 matchdays:
+In all four leagues the home, draw and away chances are clearly better than using league averages.
+The goals markets are weaker: over 2.5 goals is clearly better than the average only in La Liga, and
+both teams to score in none.
 
-| Set | Won | Expected by the model |
-|---|---|---|
-| Best single bet | 65 | 61.6 |
-| Two best bets combined | 50 | 44.2 |
-| Five best bets combined | 14 | 12.3 |
-| High risk, high return | 6 | 10.2 |
+The suggested bets, replayed over each league's past matchdays. Each cell shows the sets won, then the
+number the model expected:
 
-All four are within normal luck for 83 matchdays. That shows the chances are believable, not that the
+| Set | Primeira Liga (83) | La Liga (93) | Premier League (93) | Serie A (92) |
+|---|---|---|---|---|
+| Best single bet | 65 / 61.6 | 65 / 69.3 | 69 / 69.5 | 68 / 68.6 |
+| Two best bets combined | 50 / 44.2 | 47 / 50.1 | 48 / 50.5 | 51 / 49.9 |
+| Five best bets combined | 14 / 12.3 | 10 / 15.2 | 15 / 15.7 | 13 / 15.6 |
+| High risk, high return | 6 / 10.2 | 6 / 11.8 | 10 / 11.6 | 11 / 11.8 |
+
+Each result is within normal luck for its league. Added together, though, the high-risk pair won 33
+times against 45 expected, so its chances are probably a little too high. None of this shows that the
 bets make a profit: bookmaker prices include a margin and were not part of the test.
 
-The model's settings and the betting rules were chosen using these same seasons, so expect new games to go slightly worse.
+The model's settings and the betting rules were chosen on the Primeira Liga seasons and are used
+unchanged in the other leagues, so expect new Primeira Liga games to go slightly worse.
 Run the backtest after any change to the model, and keep the change only if it scores better.
 
 ## The database
@@ -162,12 +171,13 @@ team's three letters. Club badges are usually trademarks, so keep them out of gi
 Nothing in `data/` is in git. To back up the database, stop the server and copy the file. If you delete it, the
 next start downloads the current season and the three before it again.
 
-## Adding leagues
+## Leagues
 
-Only Primeira Liga is switched on. To add more, edit `ENABLED` near the top of `server.js` and restart:
+To add or remove a league, edit `ENABLED` near the top of `server.js` and restart. The page opens on
+the first one:
 
 ```js
-const ENABLED = ["PPL", "PD", "PL"];
+const ENABLED = ["PPL", "PD", "PL", "SA", "CL"];
 ```
 
 | Code | Competition | Free plan |
@@ -179,13 +189,16 @@ const ENABLED = ["PPL", "PD", "PL"];
 | `CL` | Champions League | Yes |
 | `EL` | Europa League | No, needs a paid plan |
 
-With more than one league, the page adds a menu to show them all or one at a time.
+The League menu shows them all or one at a time.
 
-- The model has only been tested on Primeira Liga.
+- The Champions League odds have not been tested against past games. It has no suggested bets or table.
 - For the Champions League and Europa League, a team's last 15 games include its own league. The odds
   do not account for some leagues being stronger than others.
 - Collecting older games for European teams can take a few minutes on the free plan. The page fills
   in the missing odds as they arrive.
+- Some Champions League games never get odds on the free plan. It leaves out the home leagues of clubs
+  such as Galatasaray, Club Brugge and Slavia Praha, so fewer than 15 of their games are available. In
+  December 2026 this affected 11 clubs and 21 of the 36 games left with both teams known.
 
 ## Project structure
 
