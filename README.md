@@ -11,6 +11,8 @@ database on your computer.
 
 ## What it shows
 
+The page has four tabs: Games, Suggested bets, League table and Team form.
+
 - **Suggested bets** for the matchday: the best single bet, the two best combined, the five best
   combined, and a high-risk pair.
 - **Upcoming games** with fair odds for a home win (1), draw (X) and away win (2), filtered by
@@ -19,7 +21,11 @@ database on your computer.
   goals, both teams to score and double chance.
 - **Recent form:** goals in each of the last 15 games, points collected, and the two teams side
   by side.
-- **All teams** ranked by points from their last 15 games, with attack and defence ratings.
+- **League table** for the current season, worked out from the stored results: games won, drawn and
+  lost, goals, points and the last five results. Teams level on points are ordered by goal
+  difference, then goals scored, as on football-data.org.
+- **Team form:** all teams ranked by points from their last 15 games, with attack and defence ratings.
+  Wins are green, draws yellow and losses red.
 
 ## Get started
 
@@ -96,7 +102,7 @@ Each country league gets four sets per matchday:
 - A set never has two bets on the same game, because those depend on each other.
 - Goals bets are left out, because the model does not clearly beat the league average there.
 - With "Next games" selected, the page uses the first matchday with at least five games left to play.
-  Choose a matchday to see its bets. Games already started are not used.
+  Choose a matchday in the Suggested bets tab to see its bets. Games already started are not used.
 
 "Best" means likeliest to win, not best value. The project has no bookmaker prices, so compare them
 yourself: by the model's numbers, a bet is only worth it if the bookmaker pays more than the fair odds.
@@ -180,9 +186,10 @@ With more than one league, the page adds a menu to show them all or one at a tim
 | `lib/matches.js` | Decides when to refresh and collects each team's games |
 | `lib/store.js` | The database; all SQL is here |
 | `index.html`, `css/` | The page and its styles |
-| `js/app.js` | Filters and page rendering |
+| `js/app.js` | Navigation, filters and page rendering |
 | `js/model.js` | The prediction model |
 | `js/bets.js` | Picks the four sets of bets |
+| `js/standings.js` | Works out the league table |
 | `js/charts.js` | Charts and tooltips |
 | `js/data.js`, `js/dummy-data.js` | Loads matches from the server; invented data for `?demo` |
 | `scripts/backtest.js` | Scores the model and the suggested bets on finished games |
