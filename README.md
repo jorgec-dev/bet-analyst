@@ -2,7 +2,7 @@
 A small project to perform analysis and forecast soccer bets
 
 ## Run it
-Needs Node.js 20.12 or newer. There are no packages to install.
+Needs Node.js 22.13 or newer. There are no packages to install.
 
 1. Get a free API key at https://www.football-data.org/client/register
 2. Copy `.env.example` to `.env` and paste the key after `FOOTBALL_DATA_API_KEY=`
@@ -14,7 +14,7 @@ To see the page with invented data and no key, open http://localhost:3000/?demo
 Run the tests with `npm test`.
 
 Run `npm run backtest` to replay finished Primeira Liga games through the model and score its
-odds. It needs the API key and uses four requests.
+odds. It reads the database, and only needs the API key if something is missing there.
 
 ## Leagues
 Only Primeira Liga (Portugal) is loaded for now. To add leagues, edit `ENABLED` near the top
@@ -24,6 +24,19 @@ Europa League are ready to use. With more than one league, the page shows a leag
 The Europa League is not in football-data.org's free plan, so it needs a paid key.
 If yours allows more than 10 requests a minute, raise `FOOTBALL_DATA_REQUESTS_PER_MINUTE` in `.env`.
 
+## The database
+Every match loaded is stored in `data/bet-analyst.db`, a SQLite file made on the first start. It holds
+the current season and the three before it, and older seasons are kept as new ones begin.
+
+- Finished seasons are fetched once.
+- The current season is fetched again when a game should have ended since the last time (at most
+  every 10 minutes), and once a day for rescheduled games.
+- If football-data.org cannot be reached, the page shows the stored matches and says so.
+
+The file is not in git. To back it up, stop the server and copy it. If you delete it, the next
+start loads everything again. The last 15 games, ratings and odds are worked out from the
+matches each time, not stored.
+
 ## The model
 Goals follow a Poisson distribution based on each team's last 15 games. Three corrections were
 kept because they scored better on past Primeira Liga seasons they were not tuned on: ratings are
@@ -32,7 +45,9 @@ are the constants at the top of `js/model.js`. Opponent strength, extra weight f
 and separate home and away ratings were tried and did not help.
 
 ## How it fits together
-- `server.js` serves the page and calls football-data.org. The key stays here and is never sent to the browser.
+- `server.js` serves the page and its matches.
+- `lib/store.js` is the database, `lib/matches.js` decides when stored matches need refreshing,
+  and `lib/api.js` calls football-data.org. The key stays here and is never sent to the browser.
 - `js/data.js` loads matches from the server, `js/model.js` works out the odds,
   `js/charts.js` draws the charts and `js/app.js` renders the page.
 

@@ -1,8 +1,12 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createServer } = require("../server.js");
+const { createClient } = require("../lib/api.js");
+const { createMatches } = require("../lib/matches.js");
+const { openStore } = require("../lib/store.js");
 
 const KEY = "test-key";
+const NOW = Date.parse("2026-12-28T12:00:00Z");
 const team = (id) => ({ id, name: `Team ${id} FC`, shortName: `Team ${id}`, tla: `T${id}` });
 let nextId = 1;
 const match = (home, away, extra = {}) => ({
@@ -14,16 +18,18 @@ const match = (home, away, extra = {}) => ({
 const many = (n, ...args) => Array.from({ length: n }, () => match(...args));
 
 // routes: [path fragment, status, body]; the first fragment found in the URL wins.
-async function run(t, routes, { apiKey = KEY, ...options } = {}) {
+async function run(t, routes, { apiKey = KEY, perMinute, grace, enabled = ["PPL", "PD", "PL", "SA", "CL", "EL"] } = {}) {
   const calls = [];
   const fetch = async (url, init) => {
     calls.push({ url, key: init.headers["X-Auth-Token"] });
     const [, status, body] = routes.find(([part]) => url.includes(part)) ?? [null, 404, {}];
     return new Response(JSON.stringify(body), { status, headers: { "X-RequestCounter-Reset": "23" } });
   };
-  const server = createServer({ apiKey, fetch, enabled: ["PPL", "PD", "PL", "SA", "CL", "EL"], ...options });
+  const store = openStore(":memory:");
+  const matches = createMatches({ store, get: createClient({ apiKey, fetch, perMinute }), now: () => NOW, grace });
+  const server = createServer({ matches, enabled });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
-  t.after(() => { server.closeAllConnections(); server.close(); });
+  t.after(() => { server.closeAllConnections(); server.close(); store.close(); });
   const base = `http://127.0.0.1:${server.address().port}`;
   return { calls, get: async (p) => { const r = await globalThis.fetch(base + p); return { status: r.status, text: await r.text() }; } };
 }
@@ -137,7 +143,7 @@ test("private files are not served", async (t) => {
   const app = await run(t, []);
   assert.equal((await app.get("/")).status, 200);
   assert.equal((await app.get("/js/app.js")).status, 200);
-  for (const p of ["/.env", "/.env.example", "/server.js", "/js/%2e%2e/.env", "/js/..%2f.env", "/.git/config", "/package.json"]) {
+  for (const p of ["/.env", "/.env.example", "/server.js", "/lib/store.js", "/data/bet-analyst.db", "/js/..%2fdata/bet-analyst.db", "/js/%2e%2e/.env", "/js/..%2f.env", "/.git/config", "/package.json"]) {
     assert.equal((await app.get(p)).status, 404, p);
   }
 });

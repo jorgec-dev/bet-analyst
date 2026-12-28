@@ -3,7 +3,7 @@
  *
  * Replays each game with only the results known before its kick-off, using the
  * same js/model.js as the page, and scores the odds against what happened.
- * Results are read from football-data.org (one request per season).
+ * Results come from the database; anything missing is fetched and stored first.
  */
 const path = require("node:path");
 
@@ -11,25 +11,13 @@ global.window = global; // the model is written for the browser
 require("../js/model.js");
 const { analyse } = global.BetAnalyst.model;
 
+const { createClient } = require("../lib/api.js");
+const { createMatches, isFinished } = require("../lib/matches.js");
+const { openStore, DATABASE_FILE } = require("../lib/store.js");
+
 const LEAGUE = "PPL";
-const SEASONS = [2023, 2024, 2025, 2026]; // the first is only used as history
 const MATCH_LENGTH = 2.5 * 60 * 60 * 1000; // a game is known this long after kick-off
 const OUTCOMES = ["home", "draw", "away"];
-
-async function loadSeason(year) {
-  const response = await fetch(`https://api.football-data.org/v4/competitions/${LEAGUE}/matches?season=${year}`, {
-    headers: { "X-Auth-Token": (process.env.FOOTBALL_DATA_API_KEY || "").trim() },
-  });
-  const body = await response.json();
-  if (!response.ok) throw new Error(`Season ${year}: ${body.message || response.status}`);
-  return body.matches
-    .filter((m) => m.status === "FINISHED" && m.score.fullTime.home !== null)
-    .map((m) => ({
-      id: m.id, utcDate: m.utcDate, status: m.status, competitionCode: LEAGUE,
-      homeTeam: { id: m.homeTeam.id, name: m.homeTeam.shortName }, awayTeam: { id: m.awayTeam.id, name: m.awayTeam.shortName },
-      score: { fullTime: m.score.fullTime },
-    }));
-}
 
 // What the page would have shown just before this game, or null for no odds.
 function predictBefore(game, season, previousSeason) {
@@ -126,11 +114,17 @@ function reportDetails(rows) {
 async function main() {
   const envFile = path.join(__dirname, "..", ".env");
   if (require("node:fs").existsSync(envFile)) process.loadEnvFile(envFile);
-  const seasons = await Promise.all(SEASONS.map(loadSeason));
+  const store = openStore(DATABASE_FILE);
+  const get = createClient({ apiKey: process.env.FOOTBALL_DATA_API_KEY });
+  const loaded = await createMatches({ store, get }).loadSeasons(LEAGUE);
+  store.close();
+  for (const { problem } of loaded) if (problem) console.warn(`Using stored results. ${problem}`);
+  // The oldest season is only used as history for the next one.
+  const seasons = loaded.map((s) => s.matches.filter(isFinished));
   const all = [];
   for (let s = 1; s < seasons.length; s++) {
     const rows = seasons[s].map((game) => predictBefore(game, seasons[s], seasons[s - 1])).filter(Boolean);
-    report(`${SEASONS[s]}-${String(SEASONS[s] + 1).slice(2)} (${seasons[s].length - rows.length} more had no odds)`, rows);
+    report(`${loaded[s].season}-${String(loaded[s].season + 1).slice(2)} (${seasons[s].length - rows.length} more had no odds)`, rows);
     all.push(...rows);
   }
   report("All seasons", all);
